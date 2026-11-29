@@ -1,0 +1,27 @@
+# project-wiki
+
+Codex がプロジェクトごとに手順・設計判断・障害の解決方法を Markdown に記録するスキルです。各記事に問いと根拠を残し、次の作業で再利用できます。
+
+## 導入
+
+Linux の Codex 環境で次を実行します。Windows では WSL の Linux 側で実行します。
+
+```sh
+git clone --depth 1 https://github.com/N3wb13GG/project-wiki.git ~/.codex/skills/project-wiki
+```
+
+[配布用ZIP](https://github.com/N3wb13GG/project-wiki/raw/refs/heads/main/dist/project-wiki.zip) からも導入できます。対応環境と初回設定は [導入ガイド](INSTALL.md) を参照してください。
+
+## 使い方
+
+対象プロジェクトを Codex で開き、次のように依頼します。
+
+> $project-wiki ソースから確認できた起動手順を、プロジェクトの Wiki にまとめて。
+
+記事はプロジェクトの `wiki/` に保存し、共通の目次は `~/.project-wiki/INDEX.md` に作ります。解説・手順・判断・参照・ツール・トラブルシュートの6分類を使えます。ツール記事を更新すると用途別の早見表にも反映されます。
+
+記事は Obsidian で閲覧できます。必要なときだけ、図や表を含むオフライン閲覧用の単一 HTML に書き出せます。セッションの自動記録は任意です。
+
+## 同梱ソフトウェア
+
+LLM Wiki の補助機能、Mermaid、Mistune のライセンスはそれぞれ [upstream/LICENSE](upstream/LICENSE)、[mermaid.LICENSE](assets/html/mermaid.LICENSE)、同梱 wheel 内の `dist-info/licenses/LICENSE` にあります。

@@ -1,0 +1,73 @@
+# Obsidian で統合 Wiki を読む・書く
+
+## 総合索引とプロジェクトのフォルダ
+
+開発 PC の `~/.project-wiki/INDEX.md` はプロジェクト Wiki と共通知識への入口。共通知識は `~/.project-wiki` を保管庫として開いて読める。プロジェクトの記事・早見表・出典・生成 HTML は各プロジェクトの `wiki/` にある。総合索引にはプロジェクトの索引を開くリンクが載る。Obsidian にそのプロジェクトをまだ登録していない場合は「保管庫としてフォルダを開く」から現物のプロジェクトまたはその `wiki/` を開き、対象の `wiki/INDEX.md` に進む。同じ名前の索引は親フォルダで識別する。[保管庫を開く](https://help.obsidian.md/vault)
+
+リンクやタグ・バックリンク、グラフは開いている保管庫内で解決される。総合索引から別の保管庫へ移るときは Obsidian 用のリンクまたは掲示された絶対パスを使う。プロジェクト間でファイルを複製する必要はない。用途からツールを選ぶときは対象の `TOOLS.md` を開く。
+
+## 目的に合う記事を探す
+
+- 左の検索（Linux では `Ctrl+Shift+F`）で対象保管庫を絞る。プロジェクトの `wiki/` を保管庫として開いた例なら `path:"wiki/tool/"`、プロジェクトルートを開いた例なら `path:"wiki/wiki/tool/"` と指定する。そこへ `"競合"` のような語句、`tag:#wiki`、または `[category:tool]` を追加して絞る。[検索演算子](https://help.obsidian.md/plugins/search)
+- ある手順がどこから使われるか確認したいときは、そのノートを開き、右側の「バックリンク」で実際にリンクしているノートをたどる。タブが見えなければコマンドパレットから `Backlinks: Show backlinks` を実行する。[バックリンク](https://help.obsidian.md/plugins/backlinks)
+
+## 関連記事、見出し、埋め込み
+
+リンク先は保管庫のルートからのパスと実在するファイル名で指定する。次はプロジェクトの `wiki/` を単独の保管庫として開き、そこにある早見表を指す例。
+
+```md
+[[TOOLS|このプロジェクトのツールを用途から選ぶ]]
+[[TOOLS#ツール用途別早見表|確認環境を調べる]]
+```
+
+早見表を記事内でそのまま見せたいときは `![[TOOLS#ツール用途別早見表]]` と書く。元の表が更新されると埋め込みにも反映される。ツール記事自身から早見表全体を毎回埋め込むと長くなるので、通常は短いリンクで足りる。表のセル内で表示名を付ける場合は `[[TOOLS\|早見表]]` と縦棒をエスケープする。[内部リンク](https://help.obsidian.md/links) ・ [埋め込み](https://help.obsidian.md/embeds)
+
+他の Markdown ビューアでも同じリンクをたどりたいときは相対リンクを使う。同じプロジェクトの `wiki/tool/` 内の記事から早見表を指す例は `[用途と確認環境](../../TOOLS.md)`。空白を含むリンク先は `%20` と書く。リンク先が改名されたら記事のリンクと見出しも確認する。[内部リンクの形式](https://help.obsidian.md/links)
+
+## 記事の属性と書き込み
+
+統合 CLI の `put` に渡す JSON で、`category` を主な問いに合う1種類、`tags` を検索に使う0〜3個の文字列にする。例は `"category": "tool", "tags": ["wiki", "arch-linux"]`。保存すると記事先頭に YAML の Properties が生成される。Obsidian ではタグをクリックして横断検索できる。新規記事・更新はスキルの `put` を使うと、用途別早見表・索引・根拠へのリンクも一緒に更新される。[Properties](https://help.obsidian.md/properties)
+
+`body` に見出し・図・表・コードを書く。本文の中にもう一つ Properties を作る必要はない。適用範囲や未確認点を一目で認識したいときは Callout を使う。たとえば次の形で条件を明示する。[Callout](https://help.obsidian.md/callouts)
+
+```md
+> [!note] 確認環境
+> この手順は Arch Linux の Dev PC で確認した。別の環境での結果は未確認。
+```
+
+## 分岐や構成を図で伝える
+
+通常のコードフェンスの言語を `mermaid` にすると、Obsidian の閲覧ビューで図として読める。以下は更新競合を扱う手順に使える図。直後に判定条件と操作を一文で添えておくと、AIが Markdown を直接読んでも次の行動が分かる。[図と表](https://help.obsidian.md/Editing+and+formatting/Advanced+formatting+syntax)
+
+```mermaid
+flowchart TD
+    G["get で記事と hash を取得"] --> P["put に --expect を指定"]
+    P --> C{"更新競合を検出したか"}
+    C -->|はい| M["最新版を読み、差分を統合"] --> P
+    C -->|いいえ・保存成功| I["索引と早見表に反映"]
+```
+
+別の書き手が更新していたら最新版と自分の変更を統合し、取得し直した hash で再実行する。成功時は更新された早見表を確認する。
+
+構成を示す図なら `flowchart LR` で入力・処理・出力を左から並べる。たとえば「根拠付きの記事を保存すると、索引と早見表が記事から生成される」という関係は次の形になる。重要なリンクや根拠は図の外の本文にも置く。
+
+```mermaid
+flowchart LR
+    W["wiki.py put"] --> A["Markdown 記事"]
+    A --> I["INDEX.md"]
+    A --> T["TOOLS.md"]
+```
+
+## 表と実行例
+
+複数の条件に対する操作を並べるなら表、コピーするコマンドなら言語付きコードフェンスを使う。ツール早見表に出す実行例は別途 `uses[].example`、確認した環境は `uses[].environment` に入れる。[基本記法](https://help.obsidian.md/syntax) ・ [表の記法](https://help.obsidian.md/Editing+and+formatting/Advanced+formatting+syntax)
+
+| 確認したいこと | 開くもの |
+| --- | --- |
+| 用途に合うツールと確認環境 | プロジェクトの `TOOLS.md` |
+| 確認の根拠 | 各記事末尾の「根拠」リンク |
+
+```sh
+# 登録済みプロジェクトのディレクトリで実行する
+python3 ~/.codex/skills/project-wiki/scripts/wiki.py list
+```

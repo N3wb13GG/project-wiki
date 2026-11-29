@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="{{POLICY}}"><title>{{TITLE}}</title><style>
+:root{color-scheme:dark;--bg:#090a0b;--paper:#121416;--edge:#353a3e;--text:#eceded;--muted:#a9b1b5;--link:#a4d9c7;--raised:#1c2022;--gold:#e5c987}*{box-sizing:border-box}
+html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.85 system-ui,"Yu Gothic",Meiryo,sans-serif;overflow-wrap:anywhere}
+main{max-width:1060px;margin:32px auto;padding:clamp(20px,5vw,60px);border:1px solid var(--edge);background:var(--paper);border-radius:16px}
+header{padding-bottom:20px}h1,h2,h3,h4,h5,h6{line-height:1.45;letter-spacing:.015em}h1{margin:0;font-size:clamp(28px,4.2vw,44px)}
+h2{font-size:clamp(21px,3vw,29px);border-bottom:1px solid var(--edge);padding-bottom:12px;margin:0 0 16px}
+h3{font-size:1.3rem}h4,h5,h6{font-size:1.06rem}p{margin:.7em 0}
+a{color:var(--link);text-underline-offset:4px}a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:4px}
+.meta,small,footer{color:var(--muted)}nav{padding:18px 22px;border-radius:9px;background:var(--raised);border:1px solid var(--edge)}
+nav h2{font-size:1.12rem;padding:0;border:0;margin:0 0 8px}nav ul{margin:0;padding-left:1.25em}
+section{margin-top:2.7em;scroll-margin-top:16px}.byline{font-size:.88rem;color:var(--muted)}.question{font-weight:600}
+article p,article ul,article ol{max-width:80ch}article a,summary{overflow-wrap:anywhere}
+blockquote,aside{margin:1em 0;background:var(--raised);border-left:3px solid var(--link);padding:8px 18px;border-radius:4px}
+aside strong{color:var(--link)}aside.warning,aside.caution,aside.important{border-color:var(--gold)}
+pre,code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace}code{background:#090a0b;border-radius:3px;color:#cfdfdb;padding:.13em .3em}
+pre{overflow:auto;background:#090a0b;color:#eceded;border:1px solid var(--edge);border-radius:6px;padding:16px;line-height:1.6;white-space:pre}
+pre code{background:transparent;padding:0}.table-wrap,.diagram-view{max-width:100%;overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.94rem}th,td{text-align:left;vertical-align:top;border:1px solid var(--edge);padding:8px 12px}th{background:var(--raised);white-space:nowrap}
+figure{margin:1em 0}.diagram-view:not(:empty){background:#16191b;padding:14px;border:1px solid var(--edge);border-radius:6px}.diagram-view svg{display:block;min-width:min(100%,340px);margin:auto}
+summary{color:var(--link);cursor:pointer}.back{display:inline-block;margin-top:14px;font-size:.9rem}footer{margin-top:40px;border-top:1px solid var(--edge);padding-top:16px;font-size:.85rem}
+@media(max-width:700px){main{margin:8px;padding:17px;border-radius:10px}section{margin-top:2em}td,th{padding:7px 9px}}
+@media print{main{margin:0;padding:0;border:0}body,main,html{background:white;color:black}a,code,small,.meta,.byline{color:#222}nav,.back{display:none}}
+</style></head><body><main><header id="top"><h1>{{TITLE}}</h1><p class="meta">{{META}}</p></header><nav aria-label="目次"><h2>目次</h2><ul>{{TOC}}</ul></nav>{{CONTENT}}<footer>{{FOOTER}}</footer></main>{{SCRIPTS}}</body></html>

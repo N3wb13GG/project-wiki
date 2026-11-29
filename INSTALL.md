@@ -1,0 +1,43 @@
+# project-wiki 導入ガイド
+
+Codex がプロジェクトごとの Markdown Wiki を読み書きするスキルです。プロジェクトの `wiki/` に記事と出典を保存し、ホームの `~/.project-wiki/INDEX.md` から各プロジェクトを開けます。
+
+## インストール
+
+記事管理と HTML 書き出しは Linux 用です。動作確認環境は Arch Linux、Python 3.13、Git、Codex CLI です。Windows で利用する場合は WSL の Linux 側で Codex と Python を実行してください。HTML 用の Markdown パーサーと図の表示ライブラリは同梱しています。
+
+ZIP を展開し、中の `project-wiki` フォルダを Codex のスキルディレクトリに置きます。標準の配置は `~/.codex/skills/project-wiki/SKILL.md` です。新規導入時は ZIP のあるディレクトリで実行できます。
+
+```bash
+mkdir -p ~/.codex/skills
+bsdtar -kxf project-wiki.zip -C ~/.codex/skills
+```
+
+ここでは Arch Linux に付属する `bsdtar` を使います。ほかの Linux で `unzip` が利用できる場合は `unzip -n project-wiki.zip -d ~/.codex/skills` でも展開できます。
+
+旧版から更新する場合は、既存のスキルフォルダを別の場所に退避してから展開します。
+
+## 最初のプロジェクトで使う
+
+対象プロジェクトで Codex の新しい会話を開き、次のように依頼します。
+
+> $project-wiki このプロジェクトを Wiki に登録して、ソースから確認できた起動手順を記事にして。
+
+初回にセッション記録用のフックを設定するか聞かれます。辞退しても記事は読み書きできます。有効にする場合は、登録後に Codex の `/hooks` で内容を確認して信頼してください。
+
+プロジェクトを自分で登録する場合は、そのルートで次を実行します。`my-project` は自分の登録名に置き換えます。
+
+```bash
+python3 ~/.codex/skills/project-wiki/scripts/wiki.py init my-project --project-root "$PWD"
+python3 ~/.codex/skills/project-wiki/scripts/wiki.py list
+```
+
+## 閲覧と HTML 出力
+
+`wiki/INDEX.md` がプロジェクトの目次です。Obsidian ではプロジェクトの `wiki/` を保管庫として開きます。記事があるプロジェクト内で次を実行すると、`wiki/exports/日付/` にオフラインで読める単一 HTML が生成されます。
+
+```bash
+python3 ~/.codex/skills/project-wiki/scripts/export_html.py
+```
+
+この ZIP に導入元の Wiki 記事、プロジェクト登録、セッション履歴は含まれません。第三者ライセンスは `upstream/LICENSE`、`assets/html/mermaid.LICENSE`、Mistune の wheel 内に同梱しています。
