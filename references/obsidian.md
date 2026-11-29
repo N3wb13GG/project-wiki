@@ -26,6 +26,8 @@
 
 ## 記事の属性と書き込み
 
+総合目次と各 Wiki の `INDEX.md`・`TOOLS.md` は全体を自動生成する。Properties は表示名 `title`、種類 `type`（`index` または `tools`）、対象 `wiki`（登録名、総合目次は `hub`）。検索例は `[type:tools]`。
+
 統合 CLI の `put` に渡す JSON で、`category` を主な問いに合う1種類、`tags` を検索に使う0〜3個の文字列にする。例は `"category": "tool", "tags": ["wiki", "arch-linux"]`。保存すると記事先頭に YAML の Properties が生成される。Obsidian ではタグをクリックして横断検索できる。新規記事・更新はスキルの `put` を使うと、用途別早見表・索引・根拠へのリンクも一緒に更新される。[Properties](https://help.obsidian.md/properties)
 
 `body` に見出し・図・表・コードを書く。本文の中にもう一つ Properties を作る必要はない。適用範囲や未確認点を一目で認識したいときは Callout を使う。たとえば次の形で条件を明示する。[Callout](https://help.obsidian.md/callouts)

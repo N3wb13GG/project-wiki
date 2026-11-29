@@ -20,6 +20,8 @@ git clone --depth 1 https://github.com/N3wb13GG/project-wiki.git ~/.codex/skills
 
 記事はプロジェクトの `wiki/` に保存し、共通の目次は `~/.project-wiki/INDEX.md` に作ります。解説・手順・判断・参照・ツール・トラブルシュートの6分類を使えます。ツール記事を更新すると用途別の早見表にも反映されます。
 
+`INDEX.md` と `TOOLS.md` は毎回ファイル全体を生成します。残したいメモは記事に書いてください。Obsidian では `[type:tools]` で早見表を検索できます。
+
 記事は Obsidian で閲覧できます。必要なときだけ、図や表を含むオフライン閲覧用の単一 HTML に書き出せます。セッションの自動記録は任意です。
 
 ## 同梱ソフトウェア

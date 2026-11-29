@@ -235,33 +235,13 @@ def articles(topic):
                 yield read_article(topic, safe_path(directory, path.name))[0]
 
 
-MANAGED_START = "<!-- project-wiki:index -->"
-MANAGED_END = "<!-- /project-wiki:index -->"
-OLD_START = "<!-- development-wiki:index -->"
-OLD_END = "<!-- /development-wiki:index -->"
-
-
-def write_navigation(path, markdown):
-    existing = path.read_text() if path.exists() else ""
-    starts = [s for s in (MANAGED_START, OLD_START) if s in existing]
-    ends = [s for s in (MANAGED_END, OLD_END) if s in existing]
-    if starts or ends:
-        if len(starts) != 1 or len(ends) != 1:
-            raise ValueError("ambiguous managed index markers: " + str(path))
-        start, end = starts[0], ends[0]
-        if existing.count(start) != 1 or existing.count(end) != 1 or (start == OLD_START) != (end == OLD_END):
-            raise ValueError("invalid managed index markers: " + str(path))
-        before, rest = existing.split(start)
-        if end not in rest:
-            raise ValueError("reversed managed index markers: " + str(path))
-        _, after = rest.split(end)
-    elif existing.rstrip() == markdown.rstrip() or not existing:
-        before, after = "", "\n"
-    else:
-        before, after = existing.rstrip() + "\n\n", "\n"
-    # Keep human/Studio sections byte-for-byte around the generated block.
-    text = before + MANAGED_START + "\n" + markdown.rstrip() + "\n" + MANAGED_END + after
-    atomic_write(path, text.encode())
+def write_navigation(path, markdown, *, title, wiki_name):
+    properties = {"title": title, "type": path.stem.lower(), "wiki": wiki_name}
+    lines = ["---"]
+    for key, value in properties.items():
+        lines.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
+    lines.extend(["---", "", markdown.rstrip("\n"), ""])
+    atomic_write(path, "\n".join(lines).encode("utf-8"))
 
 
 def indexes(topic, name=None):
@@ -282,8 +262,8 @@ def indexes(topic, name=None):
                     rows.extend((doc["title"], target, use) for use in doc["uses"])
             lines.append("\n".join(entries))
     sheet = "# ツール用途別早見表\n\n" + usage_table(rows) + "\n"
-    write_navigation(safe_path(topic, "TOOLS.md"), sheet)
-    write_navigation(safe_path(topic, "INDEX.md"), "\n\n".join(lines))
+    write_navigation(safe_path(topic, "TOOLS.md"), sheet, title="ツール用途別早見表", wiki_name=name)
+    write_navigation(safe_path(topic, "INDEX.md"), "\n\n".join(lines), title=name, wiki_name=name)
     return docs
 
 
@@ -315,7 +295,7 @@ def vault_index(vault):
     for name, path in sorted(shared.items()):
         if name not in projects:
             lines.append("- " + link(name, path.relative_to(vault) / "INDEX.md"))
-    write_navigation(safe_path(vault, "INDEX.md"), "\n".join(lines))
+    write_navigation(safe_path(vault, "INDEX.md"), "\n".join(lines), title="プロジェクト Wiki", wiki_name="hub")
     # Preserve additional upstream registrations and metadata; keep real project routes in sync.
     path = safe_path(vault, "wikis.json")
     data = json.loads(path.read_text()) if path.exists() else {"default": "<HUB>", "wikis": {"hub": {"path": "<HUB>"}}, "local_wikis": []}
