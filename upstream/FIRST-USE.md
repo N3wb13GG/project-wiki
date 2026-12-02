@@ -1,6 +1,6 @@
 # 初回のセッションフック設定
 
-新しい環境でこのスキルを初めて使ったときは、軽い開発依頼でも、記事を扱う判断より先に設定状況を調べる。下のパスはこのスキルのフォルダを基準にする。Arch は `python3 upstream/hooks/setup.py status`、Windows は `py -3 upstream/hooks/setup.py status`。スキルのフォルダ以外で実行するときはスクリプトの絶対パスを渡す。
+新しい環境でこのスキルを初めて使ったときは、軽い開発依頼でも、記事を扱う判断より先に設定状況を調べる。下のパスはこのスキルのフォルダを基準にする。Linux は `python3 upstream/hooks/setup.py status`、Windows は `py -3 upstream/hooks/setup.py status`。スキルのフォルダ以外で実行するときはスクリプトの絶対パスを渡す。
 
 - `ready` は Codex が6件すべてを有効・信頼済みとして報告した状態。既存の LLM Wiki プラグインが提供する同等のフックも認識する。
 - `unconfigured` または `partial` で `action: offer` の場合は、同じコマンドの末尾を `prompt` に替える。`action: ask` のときに一度だけ「この環境の Codex で、会話の開始・入力・ツール実行・圧縮前後・応答終了の6タイミングに Wiki のセッション記録を設定しますか？」と聞く。一部設定済みの場合は `missing` にあるものだけを補うことを伝える。

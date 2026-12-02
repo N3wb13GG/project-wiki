@@ -8,6 +8,8 @@ import re
 import stat
 from urllib.parse import quote_from_bytes
 
+from wiki_storage import WINDOWS, checked
+
 CONFIG = {
     ".gitignore": "Git と Wiki のファイル一覧に適用する除外パターン。",
     ".gitattributes": "パス別の改行・差分処理など、Git の属性指定。",
@@ -30,11 +32,17 @@ DDL = re.compile(r"^\s*(?:create(?:\s+or\s+replace)?|alter|drop)\s+(?:table|func
 
 def source(root, path):
     try:
-        fd = os.open(root / path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        target = root / path
+        if WINDOWS:
+            checked(target)
+            flags = os.O_RDONLY | os.O_BINARY
+        else:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(target, flags)
         with os.fdopen(fd, "rb") as f:
             if stat.S_ISREG(os.fstat(fd).st_mode):
                 return f.read(262144).decode("utf-8", "replace")
-    except OSError:
+    except (OSError, ValueError):
         pass
     return ""
 
@@ -67,7 +75,7 @@ def observations(path, text):
 
 
 def link(path, line, label):
-    url = "../" + quote_from_bytes(os.fsencode(path), safe="/")
+    url = "../" + quote_from_bytes(os.fsencode(path.as_posix()), safe="/")
     label = label.replace("[", "\\[").replace("]", "\\]").replace("\n", "\\n")
     return f"[{label} L{line}]({url}#L{line})"
 
@@ -103,7 +111,7 @@ def details(root, files):
                 tails = (".py", "/__init__.py") if p.suffix == ".py" else ("", *JS, *("/index" + ext for ext in JS))
                 target = next((Path(base + tail) for tail in tails if Path(base + tail) in paths), None)
                 if target and len(uses[target]) < 3:
-                    uses[target].append(link(p, n, str(p)))
+                    uses[target].append(link(p, n, p.as_posix()))
         if definitions:
             label = "SQL の変更対象例" if p.suffix == ".sql" else "ソース内の定義例"
             entries[p].append(label + "　" + "、".join(definitions))

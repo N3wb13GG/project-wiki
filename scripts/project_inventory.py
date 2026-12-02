@@ -10,17 +10,18 @@ from urllib.parse import quote_from_bytes
 
 from file_details import details
 from obsidian_catalog import add_source_links, descriptions
-from wiki_storage import atomic_write, checked, git
+from wiki_storage import WINDOWS, atomic_write, checked, git
 
 
 def paths(root, store):
-    args = ["rg", "--files", "--null", "--hidden", "--no-config", "--no-ignore-dot",
+    exclude = "--iglob" if WINDOWS else "-g"
+    args = ["rg", "--files", "--null", "--path-separator", "/", "--hidden", "--no-config", "--no-ignore-dot",
             "--no-ignore-exclude", "--no-ignore-global", "--no-ignore-parent", "--no-require-git",
-            "-g", "!.git", "-g", "!/" + store.name]
+            exclude, "!.git", exclude, "!/" + store.name]
     run = subprocess.run(args, cwd=root, stdout=subprocess.PIPE)
     if run.returncode not in (0, 1):
         raise ValueError("project inventory scan failed")
-    return sorted((p for p in run.stdout.split(b"\0") if p), key=lambda p: (os.path.dirname(p), p))
+    return sorted((p for p in run.stdout.split(b"\0") if p), key=lambda p: (p.rpartition(b"/")[0], p))
 
 
 def directory_tree(files):
@@ -77,14 +78,14 @@ def refresh(store, name, *, obsidian_sources=False):
     files = paths(root, store)
     evidence = details(root, files)
     catalog = checked(store / "FILES.md")
-    previous = catalog.read_text() if catalog.exists() else ""
+    previous = catalog.read_text(encoding="utf-8-sig") if catalog.exists() else ""
     notes = descriptions(previous)
     lines = ["# ファイル一覧", "", "各パスの後に、確認した担当と調査場面を記す。行番号は生成時の作業ツリーを基準とする。定義と相対 import は抽出できた例を示す。"]
     lines.extend(["", *directory_tree(files)])
     last = None
     for raw in files:
         path = os.fsdecode(raw)
-        parent = str(Path(path).parent)
+        parent = Path(path).parent.as_posix()
         if parent != last:
             lines.extend(["", "## " + json.dumps(parent, ensure_ascii=False)[1:-1], ""])
             last = parent
@@ -98,7 +99,7 @@ def refresh(store, name, *, obsidian_sources=False):
     write_catalog(catalog, previous, files, lines)
     overview = checked(store / "OVERVIEW.md")
     if overview.exists():
-        body = overview.read_text()
+        body = overview.read_text(encoding="utf-8-sig")
         body = re.sub(r"(?m)^indexed_file_count: \d+$", f"indexed_file_count: {len(files)}", body, count=1)
     else:
         revision = git(root, "rev-parse", "--short", "HEAD")

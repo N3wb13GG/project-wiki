@@ -39,9 +39,12 @@ def one_line(value, name):
 
 def safe_path(root, *parts):
     path = root.joinpath(*parts)
-    if path.resolve() != path or not path.is_relative_to(root):
-        raise ValueError(f"unexpected symlink or path outside vault: {path}")
-    return path
+    if not path.is_relative_to(root):
+        raise ValueError(f"path outside vault: {path}")
+    checked = storage.checked(path)
+    if checked != path:
+        raise ValueError(f"unexpected relative path components: {path}")
+    return checked
 
 
 def article_path(topic, ident):
@@ -66,7 +69,8 @@ def json_text(data):
 
 def link(label, target):
     label = str(label).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-    return f"[{label}]({quote(str(target), safe='/._-')})"
+    url = target.as_posix() if isinstance(target, Path) else str(target)
+    return f"[{label}]({quote(url, safe='/._-')})"
 
 
 def table_text(value):
@@ -288,12 +292,11 @@ def vault_index(vault):
         target = storage.registered_store(record) / "INDEX.md"
         available = target.resolve() == target and target.is_file()
         hint = "" if available else "（保管庫未接続）"
+        if storage.WINDOWS and available:
+            storage.ensure_project_link(vault, name, target.parent)
         alias = vault / name
         relative_target = Path(name) / "INDEX.md"
-        try:
-            linked = alias.is_symlink() and alias.resolve(strict=True) == target.parent
-        except (OSError, RuntimeError):
-            linked = False
+        linked = storage.has_project_link(alias, target.parent)
         entry = "- " + (link(name, relative_target) if linked else f"[{name}]({target.as_uri()})")
         lines.append(entry + hint)
     lines.extend(["", "## 共通知識", ""])
@@ -303,7 +306,7 @@ def vault_index(vault):
     write_navigation(safe_path(vault, "INDEX.md"), "\n".join(lines), title="プロジェクト Wiki", wiki_name="hub")
     # Preserve additional upstream registrations and metadata; keep real project routes in sync.
     path = safe_path(vault, "wikis.json")
-    data = json.loads(path.read_text()) if path.exists() else {"default": "<HUB>", "wikis": {"hub": {"path": "<HUB>"}}, "local_wikis": []}
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {"default": "<HUB>", "wikis": {"hub": {"path": "<HUB>"}}, "local_wikis": []}
     table = data.setdefault("wikis", {})
     for name, record in projects.items():
         table.setdefault(name, {})["path"] = str(storage.registered_store(record))
@@ -319,12 +322,8 @@ def put(topic, args):
     if path.exists():
         previous, header = read_article(topic, path)
     expected = previous.get("hash")
-    source = sys.stdin if args.input == "-" else Path(args.input).open(encoding="utf-8-sig")
-    try:
-        doc = normalize(json.load(source), previous.get("tags"))
-    finally:
-        if source is not sys.stdin:
-            source.close()
+    data = sys.stdin.buffer.read() if args.input == "-" else Path(args.input).read_bytes()
+    doc = normalize(json.loads(data.decode("utf-8-sig")), previous.get("tags"))
     if not previous and path.parent.name != doc["category"]:
         raise ValueError("new article ID must match its category")
     doc["history"] = list(previous.get("history", []))
@@ -355,6 +354,9 @@ def put(topic, args):
 
 
 def cli():
+    if storage.WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", type=Path, default=storage.default_hub())
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -384,7 +386,7 @@ def cli():
                     storage.init_obsidian(topic)
                 review = []
                 indexes(topic, args.topic, not args.shared, review, obsidian_sources=obsidian_sources)
-            if not args.shared:
+            if not args.shared and not storage.WINDOWS:
                 storage.ensure_project_link(vault, args.topic, topic)
             vault_index(vault)
         result = {"topic": args.topic, "wiki": str(topic)}

@@ -2,9 +2,9 @@
 
 ## 総合索引とプロジェクトのフォルダ
 
-プロジェクトの初期化が完了すると、ホームのハブ直下に登録名を使ったシンボリックリンク `~/.project-wiki/<プロジェクト名>` を作る。リンク先は登録済みプロジェクトの Wiki フォルダ。同じリンクは再利用し、異なるリンクや同名の実ファイル・ディレクトリは保護する。
+Windows・Linux 単体では、各環境の `~/.project-wiki` を「保管庫としてフォルダを開く」で選び、直下の総合 `INDEX.md` から登録済み Wiki と共通知識を開く。Wiki の記事・早見表・出典・生成 HTML の実体は、各プロジェクトの `project-wiki/` にある。
 
-開発 PC の `~/.project-wiki/INDEX.md` はプロジェクト Wiki と共通知識への入口。共通知識は `~/.project-wiki` を保管庫として開いて読める。プロジェクトの記事・早見表・出典・生成 HTML は各プロジェクトの `project-wiki/` にある。総合索引のプロジェクト名は、ハブ直下のシンボリックリンクを経由した相対パス `<登録名>/INDEX.md` を開く。登録先に対応するリンクがない場合は実体のパスを案内する。Obsidian にそのプロジェクトをまだ登録していない場合は「保管庫としてフォルダを開く」から生成済みの `project-wiki/` を開き、その直下の `INDEX.md` に進む。同じ名前の索引は親フォルダで識別する。[保管庫を開く](https://help.obsidian.md/vault)
+総合索引は、Windows では NTFS のジャンクション、Linux ではシンボリックリンクを使い、`<登録名>/INDEX.md` を指す。リンク先が異なる同名の実ファイルやディレクトリは保持する。リンクを作れない場合は `file:///...` で実体を示す。Obsidian ではリンク先同士や保管庫と重ならないフォルダをたどれる。リンク先の重なりなどで一括表示できない場合は、プロジェクトの `project-wiki/` を個別の保管庫として開く。[Obsidian のリンクに関する制約](https://obsidian.md/help/symlinks)同じ名前の索引は親フォルダで識別する。[保管庫を開く](https://help.obsidian.md/vault)
 
 リンクやタグ・バックリンク、グラフは開いている保管庫内で解決される。総合索引のプロジェクト一覧は各行にプロジェクト名のリンクを一つ表示する。プロジェクト間でファイルを複製する必要はない。用途からツールを選ぶときは対象の `TOOLS.md` を開く。
 
@@ -84,4 +84,9 @@ flowchart LR
 ```sh
 # 登録済みプロジェクトのディレクトリで実行する
 python3 ~/.codex/skills/project-wiki/scripts/wiki.py list
+```
+
+```powershell
+# Windows の PowerShell では同じプロジェクト内で実行する
+py -3 -B (Join-Path $HOME '.codex/skills/project-wiki/scripts/wiki.py') list
 ```

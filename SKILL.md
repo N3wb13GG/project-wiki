@@ -1,11 +1,13 @@
 ---
 name: project-wiki
-description: Linux、WSL、Codex の SSH プロジェクトで既存の根拠を調べ、再利用できる答えをプロジェクトの Wiki に自動反映する。ローカルチャットで登録済み SSH プロジェクト名を指定した開発・修正、Wiki の検索・取り込み・記事編集、ツール選定、障害調査にも使う。
+description: Windows、Linux、WSL、Codex の SSH プロジェクトで既存の根拠を調べ、再利用できる答えをプロジェクトの Wiki に自動反映する。ローカルチャットで登録済み SSH プロジェクト名を指定した開発・修正、Wiki の検索・取り込み・記事編集、ツール選定、障害調査にも使う。
 ---
 
 # プロジェクト Wiki
 
 次にこのプロジェクトを開く AI が、同じ調査を繰り返さずに判断できるようにする。プロジェクト固有の記事・根拠・早見表・HTML は各プロジェクトの `project-wiki/` に置く。`~/.project-wiki/INDEX.md` は各 Wiki への入口で、`~/.project-wiki/topics/` の共有トピックには複数プロジェクトで使える知識を置く。セッションの運用記録は別途 `~/.project-wiki/.sessions/` に保存する。
+
+Windows・Linux 単体のセットアップは [導入ガイド](INSTALL.md) を参照する。現在のローカルプロジェクトを作業対象とするときは、その環境内で Wiki を読み書きする。
 
 ## Codex で SSH 接続したプロジェクト
 
@@ -68,10 +70,19 @@ Codex を Docker で実行し、同じ Wiki を Linux ホストや Windows か�
 
 ## 読み書きする
 
-Linux のシェルで次のコマンドを使う。下の `wiki` はこのシェル内で定義する関数。登録済みのプロジェクトで実行すると、カレントディレクトリからその Wiki を選ぶ。
+現在のプロジェクト環境に合わせて `wiki` 関数を定義する。登録済みの場合はカレントディレクトリから対象を選ぶ。例は標準のスキル設置先。
+
+```powershell
+function wiki { py -3 -B (Join-Path $HOME ".codex/skills/project-wiki/scripts/wiki.py") @args }
+wiki list
+wiki get $id
+wiki put $id --input $jsonFile --expect $hash
+```
+
+Linux のシェルでは次を使う。
 
 ```bash
-wiki() { python3 ~/.codex/skills/project-wiki/scripts/wiki.py "$@"; }
+wiki() { python3 -B ~/.codex/skills/project-wiki/scripts/wiki.py "$@"; }
 wiki list
 wiki get "$id"
 wiki put "$id" --input "$json_file"
@@ -90,9 +101,15 @@ wiki put "$id" --input "$json_file" --expect "$hash"
 
 普段の読み書きには Markdown を使う。人が読む資料や HTML の書き出しを依頼されたら、指定された記事・プロジェクトの範囲をローカルの単一 HTML に書き出す。登録済みプロジェクト内からは対象を自動で解決できる。
 
+```powershell
+$exportWiki = Join-Path $HOME '.codex/skills/project-wiki/scripts/export_html.py'
+py -3 -B $exportWiki
+py -3 -B $exportWiki $topic $id --output $outputHtml
+```
+
 ```bash
-python3 ~/.codex/skills/project-wiki/scripts/export_html.py
-python3 ~/.codex/skills/project-wiki/scripts/export_html.py "$topic" "$id" --output "$output_html"
+python3 -B ~/.codex/skills/project-wiki/scripts/export_html.py
+python3 -B ~/.codex/skills/project-wiki/scripts/export_html.py "$topic" "$id" --output "$output_html"
 ```
 
 記事 ID を省略すると対象 Wiki 全体、複数の ID を指定するとそれらの記事が対象になる。既定では解決した Wiki の `exports/YYYY-MM-DD/` に保存する。プロジェクト用なら `<project>/project-wiki/exports/`、共有トピック用なら `~/.project-wiki/topics/<shared>/exports/` の配下。HTML は書き出し時点のスナップショットで、既存 HTML の自動更新や上書きは行わない。更新版を依頼されたらその時点の Markdown から新たに生成する。

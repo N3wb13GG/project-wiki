@@ -11,10 +11,10 @@ import re
 import sys
 import tempfile
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import wiki
 import wiki_storage as storage
@@ -235,7 +235,10 @@ def save(payload, output, store, name, now):
                 suffix = "" if i == 0 else f"-{i}"
                 dest = base / f"{name}_{now:%H-%M}{suffix}.html"
             try:
-                os.link(temp, dest)
+                if storage.WINDOWS:
+                    os.rename(temp, dest)  # Windows rename refuses existing targets.
+                else:
+                    os.link(temp, dest)
                 return dest
             except FileExistsError:
                 if output:
@@ -246,6 +249,9 @@ def save(payload, output, store, name, now):
 
 
 def main():
+    if storage.WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("topic", nargs="?", help="registered topic; defaults to the working project")
     p.add_argument("article", nargs="*")
@@ -253,13 +259,17 @@ def main():
     p.add_argument("--output", type=Path)
     a = p.parse_args()
     os.umask(0o077)
-    vault = a.vault.expanduser().resolve(strict=True)
+    vault = storage.checked(a.vault.expanduser())
     name, topic = storage.resolve_topic(vault, a.topic)
     with storage.locked_topic(topic):
         docs = load_docs(topic, a.article)
     if not docs:
         raise ValueError("topic has no compiled articles")
-    now = datetime.now(ZoneInfo("Asia/Tokyo"))
+    try:
+        zone = ZoneInfo("Asia/Tokyo")
+    except ZoneInfoNotFoundError:
+        zone = timezone(timedelta(hours=9), "JST")
+    now = datetime.now(zone)
     print(save(generate(name, docs, now), a.output, topic, name, now))
 
 
