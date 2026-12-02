@@ -40,10 +40,10 @@ Windows で個別の Wiki を見る場合は `wslpath -w "$PWD/project-wiki"` �
 
 統合ビューは WSL 2、x86-64、Linux 5.12 以降、systemd を前提とする。対象ディストリビューションで `ps -p 1 -o comm=` と `systemctl list-unit-files --type=service` を確認する。systemd が必要なら既存の `/etc/wsl.conf` の値を保ち、`[boot]` に `systemd=true` を加える。保存後はアプリを閉じ、PowerShell で対象ディストリビューションだけ `wsl --terminate $distro` してから入り直す。[WSL の systemd](https://learn.microsoft.com/windows/wsl/systemd/)
 
-Linux シェルで以下を実行する。Wiki を作業する Linux アカウントと、Windows が WSL の共有を開く際のディストリビューション既定ユーザーをそろえる。`--wsl` は Samba 設定を生成せず、ビュー用サービスを準備する。
+Linux シェルで以下を実行する。`skill` は WSL 内のインストール済みスキルの実パス。Wiki を作業する Linux アカウントと、Windows が WSL の共有を開く際のディストリビューション既定ユーザーをそろえる。`--wsl` は Samba 設定を生成せず、ビュー用サービスを準備する。
 
 ```bash
-skill="$HOME/.codex/skills/project-wiki"
+skill='/absolute/path/to/project-wiki'
 mkdir -p "$HOME/.project-wiki/topics" "$HOME/.project-wiki/.obsidian"
 touch "$HOME/.project-wiki/.obsidian-source-links"
 python3 -B "$skill/scripts/wiki.py" index
@@ -61,7 +61,7 @@ test -r /srv/project-wiki-view/INDEX.md
 findmnt -l -o TARGET,SOURCE,OPTIONS | rg '^/srv/project-wiki-view(/| )'
 ```
 
-すでに登録されたプロジェクトの公開は `projects.json` から行う。指定範囲の未登録 Wiki も検出したい場合は `stage.py --wsl` に `--root` を追加し、[探索サービスの導入手順](obsidian-samba.md#スクリプトsystemdsamba-の設置)の該当する探索用スクリプト・設定・unit を設置する。
+すでに登録されたプロジェクトの公開は `projects.json` から行う。指定範囲の未登録 Wiki も検出したい場合は `stage.py --wsl` に `--root` を追加し、[探索サービスの導入手順](obsidian-samba.md#未登録-wiki-の探索サービスを使う)の該当する探索用スクリプト・設定・unit を設置する。
 
 Windows PowerShell でビューと登録済みプロジェクトの索引が見えるか確認する。
 

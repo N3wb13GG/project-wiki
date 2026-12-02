@@ -21,10 +21,10 @@ Samba の共有先は専用の `/srv/project-wiki-view`。プロジェクト Wik
 
 外部 Linux ホスト（x86-64）、Linux 5.12 以降、systemd、Samba、Python 3、Git、rg が前提。`/usr/local/bin`、`/etc/project-wiki`、`/etc/systemd/system` と専用の `/srv/project-wiki-view` は root が管理する。導入時の作業は実際の Wiki ユーザーから実行する。以下の `install`・`systemctl` は管理者が対象ホストと既存設定を確認してから実行する。
 
-[通常の導入](../INSTALL.md)を済ませ、任意のプロジェクトで通常どおりスキルを使う。Windows からソースも開く場合は、既存の一覧へソースの相対リンクを追加する。
+[通常の導入](../INSTALL.md)を済ませ、任意のプロジェクトで通常どおりスキルを使う。`skill` は Linux 上のインストール済みスキルの実パス。Windows からソースも開く場合は、既存の一覧へソースの相対リンクを追加する。
 
 ```bash
-skill="$HOME/.codex/skills/project-wiki"
+skill='/absolute/path/to/project-wiki'
 mkdir -p "$HOME/.project-wiki/topics" "$HOME/.project-wiki/.obsidian"
 touch "$HOME/.project-wiki/.obsidian-source-links"
 python3 -B "$skill/scripts/wiki.py" index
@@ -54,27 +54,41 @@ testparm -s "$stage/samba/smb.conf.example"
 
 ### スクリプト、systemd、Samba の設置
 
-設定ファイルと既存の同名スクリプト・unit がある環境では、先に差分を確認し、復元用のコピーを保管する。管理者は生成結果を確認して設置する。`roots.json` は探索サービスだけが読み、公開サービスは参照しない。
+設定ファイルと既存の同名スクリプト・unit がある環境では、先に差分を確認し、復元用のコピーを保管する。管理者が生成結果を確認して設置する。
 
 ```bash
-sudo install -d -o root -g root -m 0755 /etc/project-wiki
-sudo install -o root -g root -m 0644 "$stage/linux/roots.json" /etc/project-wiki/roots.json
+(
+set -eu
 sudo install -o root -g root -m 0755 "$stage/linux/project-wiki-samba-view" /usr/local/bin/
 sudo install -o root -g root -m 0644 "$stage/linux/obsidian_catalog.py" /usr/local/bin/
-install -d -m 0755 "$HOME/.local/lib/project-wiki"
-install -m 0755 "$stage/linux/discover.py" "$stage/linux/watch.py" "$HOME/.local/lib/project-wiki/"
-sudo install -o root -g root -m 0644 "$stage"/systemd/project-wiki-* /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/project-wiki-*
+sudo install -o root -g root -m 0644 "$stage"/systemd/project-wiki-samba-view.* /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/project-wiki-samba-view.*
 sudo systemctl daemon-reload
 sudo systemctl start project-wiki-samba-view.service
 sudo systemctl enable --now project-wiki-samba-view.path project-wiki-samba-view.timer
+)
 ```
 
-`--root` で未登録プロジェクトの検出も使う場合は、監視と補完タイマーを有効にする。登録だけを自動化し、ファイル一覧や概要の充実は通常の Wiki ワークフローで行う。
+### 未登録 Wiki の探索サービスを使う
+
+`--root` で未登録プロジェクトの検出を使う場合は、監視と補完タイマーを有効にする。探索サービスは `/etc/project-wiki/roots.json` と `~/.local/share/project-wiki/skill` を使う。登録だけを自動化し、ファイル一覧や概要は通常の Wiki ワークフローで作る。
 
 ```bash
+(
+set -eu
+python3 -B "$skill/scripts/link_service_skill.py"
+sudo install -d -o root -g root -m 0755 /etc/project-wiki
+sudo install -o root -g root -m 0644 "$stage/linux/roots.json" /etc/project-wiki/roots.json
+install -d -m 0755 "$HOME/.local/lib/project-wiki"
+install -m 0755 "$stage/linux/discover.py" "$stage/linux/watch.py" "$HOME/.local/lib/project-wiki/"
+sudo install -o root -g root -m 0644 "$stage"/systemd/project-wiki-discovery* /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/project-wiki-discovery*
+sudo systemctl daemon-reload
 sudo systemctl enable --now project-wiki-discovery-watch.service project-wiki-discovery.timer
+)
 ```
+
+同じ場所にスキルを更新するときはリンクをそのまま使える。別の場所に移す場合は、既存のリンク先を確認・退避してからリンク作成コマンドを実行する。
 
 生成した Samba 設定例の `[wiki]` と必要な `[global]` の値を `/etc/samba/smb.conf` に統合する。既存の共有は残す。LAN とインターフェース指定、SMB3、署名必須、`smb3 directory leases = no`、認証付き書き込み、`follow symlinks = no` を確認する。ディレクトリリースはサーバー全体の設定。未登録の Samba ユーザーは管理者が `sudo smbpasswd -a "$(id -un)"` で作成する。パスワードは対話で入力する。これらの設定を確認してから反映する。
 

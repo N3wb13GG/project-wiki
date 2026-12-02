@@ -1,6 +1,10 @@
 # project-wiki
 
-Codex がプロジェクトごとに手順・設計判断・障害の解決方法を Markdown に記録するスキルです。各記事に問いと根拠を残し、次の作業で再利用できます。
+## 3行でわかる project-wiki
+
+- 開発の手順・設計判断・障害の解決方法を、根拠付きの Markdown Wiki に残す。
+- チャットで「`$project-wiki 起動手順を根拠付きでまとめて。`」。検索は `find "session" -rn in src` の一行で頼める。[検索の書き方](references/search-protocol.md)
+- ZIP を展開し、使う環境にスキルを置けば始められる。[導入ガイド](INSTALL.md)
 
 ## 導入
 

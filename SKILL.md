@@ -1,6 +1,6 @@
 ---
 name: project-wiki
-description: Windows、Linux、WSL、Codex の SSH プロジェクトで既存の根拠を調べ、再利用できる答えをプロジェクトの Wiki に自動反映する。ローカルチャットで登録済み SSH プロジェクト名を指定した開発・修正、Wiki の検索・取り込み・記事編集、ツール選定、障害調査にも使う。
+description: Windows、Linux、WSL、SSH プロジェクトで既存の根拠を調べ、再利用できる答えをプロジェクトの Wiki に自動反映する。ローカルチャットで登録済み SSH プロジェクト名を指定した開発・修正、Wiki の検索・取り込み・記事編集、ツール選定、障害調査にも使う。
 ---
 
 # プロジェクト Wiki
@@ -9,15 +9,15 @@ description: Windows、Linux、WSL、Codex の SSH プロジェクトで既存�
 
 Windows・Linux 単体のセットアップは [導入ガイド](INSTALL.md) を参照する。現在のローカルプロジェクトを作業対象とするときは、その環境内で Wiki を読み書きする。
 
-## Codex で SSH 接続したプロジェクト
+## SSH で接続したプロジェクト
 
-SSH プロジェクトを開いているチャットでは、その接続先の作業ディレクトリで接続先の CLI を使う。ローカルチャットでユーザーが登録済みプロジェクト名を明示して開発・修正を依頼した場合も、現在の [Codex プロジェクト登録を照合](references/ssh.md#ローカルチャットから登録済み-ssh-プロジェクトを操作する)し、対象が SSH 上の一つのチェックアウトに確定すれば、同じチャットから接続先で作業する。必要な Wiki 検索と更新も接続先で行う。
+SSH プロジェクトを開いているチャットでは、その接続先の作業ディレクトリで接続先の CLI を使う。ローカルチャットでユーザーが登録済みプロジェクト名を明示して開発・修正を依頼した場合も、現在の [プロジェクト登録を照合](references/ssh.md#ローカルチャットから登録済み-ssh-プロジェクトを操作する)し、対象が SSH 上の一つのチェックアウトに確定すれば、同じチャットから接続先で作業する。必要な Wiki 検索と更新も接続先で行う。
 
-名前が例や質問に出ただけでは実行先を切り替えない。名前が同じチャットや ChatGPT プロジェクト、Wiki の登録名、同じ Git リモート、SSH 接続の存在だけから実行先を推測しない。登録が曖昧、または接続先を検証できない場合は確認する。ローカルの Windows、SMB、WSL、Docker での作業は、各環境の手順を使う。
+名前が例や質問に出ただけでは実行先を切り替えない。チャット名や会話整理用のプロジェクト名、Wiki の登録名、同じ Git リモート、SSH 接続の存在だけから実行先を推測しない。登録が曖昧、または接続先を検証できない場合は確認する。ローカルの Windows、SMB、WSL、Docker での作業は、各環境の手順を使う。
 
 ## 初回のフック設定
 
-Codex の新しい実行環境で初めて使うときは、軽い依頼でも [初回のセッションフック設定](upstream/FIRST-USE.md) で登録状況を確認する。フックの有効化にはユーザーの意思を確認する。日常の記事の読み書きとは独立した設定。
+セッションフックに対応する実行環境で初めて使うときは、[初回のセッションフック設定](upstream/FIRST-USE.md) で登録状況を確認する。フックの有効化にはユーザーの意思を確認する。日常の記事の読み書きとは独立した設定。
 
 ## 初回のプロジェクト概要と一覧
 
@@ -30,7 +30,7 @@ Codex の新しい実行環境で初めて使うときは、軽い依頼でも [
 3. 登録済み Wiki の `INDEX.md`、ツール選定なら `TOOLS.md` から対象の記事を探し、動作を決める実装・設定で確認する。両ファイルは全体が自動生成されるため、残したい説明は記事に書く。初回登録で同名の索引に固有の説明がある場合は先に別のファイルへ退避する。
 4. 複数プロジェクトで同じ条件と答えになる知識は共有トピックに置く。共通の条件で確認できた根拠を添え、私的なパスとプロジェクト固有の情報を除く。
 
-Wiki に目を通す範囲が広く、使える軽量のサブエージェントがいる場合は、[読み取り専用の探索](references/search-agent.md)だけを委譲する。メインで問いと対象 Wiki を確定し、返された根拠は必要な箇所を実物で確認する。検索結果の採否、実装、記事や索引の更新はメインが担当する。該当するエージェントがいないか、同じ実行環境の Wiki にアクセスできない場合はメインで必要な範囲を読む。
+`find`、`refs`、`trace` の短い検索依頼は [共通の検索手順](references/search-protocol.md) に沿って、現在の Wiki とソースを読む。読む範囲が広く、使える軽量のサブエージェントがいる場合は、[読み取り専用の探索](references/search-agent.md)だけを委譲する。メインで問いと対象 Wiki を確定し、返された根拠は必要な箇所を実物で確認する。検索結果の採否、実装、記事や索引の更新はメインが担当する。該当するエージェントがいないか、同じ実行環境の Wiki にアクセスできない場合はメインで必要な範囲を読む。
 
 ## 自動で残すものを決める
 
@@ -68,14 +68,14 @@ Wiki に目を通す範囲が広く、使える軽量のサブエージェント
 
 ## Docker 内で作業する
 
-Codex を Docker で実行し、同じ Wiki を Linux ホストや Windows から使う場合は [Docker の導入・運用手順](references/docker.md) を参照する。ホストの補助コマンドは、ラベルで指定されたコンテナの bind mount を確認し、ホストの実ルートを登録する。
+開発エージェントをコンテナで実行し、同じ Wiki を Linux ホストや Windows から使う場合は [Docker の導入・運用手順](references/docker.md) を参照する。ホストの補助コマンドは、ラベルで指定されたコンテナの bind mount を確認し、ホストの実ルートを登録する。
 
 ## 読み書きする
 
-現在のプロジェクト環境に合わせて `wiki` 関数を定義する。登録済みの場合はカレントディレクトリから対象を選ぶ。例は Codex の標準のスキル設置先。Claude Code や別の場所に導入した環境では、実際に読み込んだ `SKILL.md` のあるディレクトリを使う。
+現在のプロジェクト環境に合わせて `wiki` 関数を定義する。登録済みの場合はカレントディレクトリから対象を選ぶ。読み込んだ `SKILL.md` のあるディレクトリの絶対パスを、PowerShell では `$skillDir` に、Linux のシェルでは `$skill_dir` に設定して使う。
 
 ```powershell
-function wiki { py -3 -B (Join-Path $HOME ".codex/skills/project-wiki/scripts/wiki.py") @args }
+function wiki { py -3 -B (Join-Path $skillDir "scripts/wiki.py") @args }
 wiki list
 wiki get $id
 wiki put $id --input $jsonFile --expect $hash
@@ -84,7 +84,7 @@ wiki put $id --input $jsonFile --expect $hash
 Linux のシェルでは次を使う。
 
 ```bash
-wiki() { python3 -B ~/.codex/skills/project-wiki/scripts/wiki.py "$@"; }
+wiki() { python3 -B "$skill_dir/scripts/wiki.py" "$@"; }
 wiki list
 wiki get "$id"
 wiki put "$id" --input "$json_file"
@@ -104,14 +104,14 @@ wiki put "$id" --input "$json_file" --expect "$hash"
 普段の読み書きには Markdown を使う。人が読む資料や HTML の書き出しを依頼されたら、指定された記事・プロジェクトの範囲をローカルの単一 HTML に書き出す。登録済みプロジェクト内からは対象を自動で解決できる。
 
 ```powershell
-$exportWiki = Join-Path $HOME '.codex/skills/project-wiki/scripts/export_html.py'
+$exportWiki = Join-Path $skillDir 'scripts/export_html.py'
 py -3 -B $exportWiki
 py -3 -B $exportWiki $topic $id --output $outputHtml
 ```
 
 ```bash
-python3 -B ~/.codex/skills/project-wiki/scripts/export_html.py
-python3 -B ~/.codex/skills/project-wiki/scripts/export_html.py "$topic" "$id" --output "$output_html"
+python3 -B "$skill_dir/scripts/export_html.py"
+python3 -B "$skill_dir/scripts/export_html.py" "$topic" "$id" --output "$output_html"
 ```
 
 記事 ID を省略すると対象 Wiki 全体、複数の ID を指定するとそれらの記事が対象になる。既定では解決した Wiki の `exports/YYYY-MM-DD/` に保存する。プロジェクト用なら `<project>/project-wiki/exports/`、共有トピック用なら `~/.project-wiki/topics/<shared>/exports/` の配下。HTML は書き出し時点のスナップショットで、既存 HTML の自動更新や上書きは行わない。更新版を依頼されたらその時点の Markdown から新たに生成する。

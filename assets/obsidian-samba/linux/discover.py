@@ -9,7 +9,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".codex/skills/project-wiki/scripts"))
+skill_scripts = Path.home() / ".local/share/project-wiki/skill/scripts"
+if not (skill_scripts / "wiki.py").is_file():
+    sys.exit("Set up the service skill link with scripts/link_service_skill.py.")
+sys.path.insert(0, str(skill_scripts))
 import wiki
 import wiki_storage as storage
 

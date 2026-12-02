@@ -2,7 +2,7 @@
 Description=Register Wiki folders from opted-in Docker bind mounts
 
 [Service]
-ExecStart=/usr/bin/python3 -B "%h/.codex/skills/project-wiki/scripts/docker_wiki.py" follow
+ExecStart=/usr/bin/python3 -B "%h/.local/share/project-wiki/skill/scripts/docker_wiki.py" follow
 Restart=on-failure
 RestartSec=5s
 UMask=0077
