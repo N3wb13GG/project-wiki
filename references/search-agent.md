@@ -8,26 +8,30 @@ SSH 上の Wiki は、現在の依頼で確認した接続先のものを使う�
 
 ## Codex
 
-委譲ツールが利用できる場合、その実行時にツールの定義やモデルの一覧で選べる軽量モデルを確認する。Luna 系が明示されていれば、その一覧に載っている識別子を選ぶ。複数あれば、実行環境が軽量・高速用として案内する候補を選ぶ。識別子の推測や、別のクライアントのモデル一覧からの転載は不要。
+委譲ツールが利用できる場合は、現在のツール定義やモデル一覧で、軽量・高速・低遅延の用途向けと案内されている候補を選ぶ。複数あれば、読み取り中心の短い探索に合う有効な候補を使う。実行環境に速さの目安や探索向けの案内がなければ、メインで必要な箇所を読む。
 
 `spawn_agent` でモデルを明示する場合は、現在のツール定義で受け付ける値とオプションを使う。`fork_turns: "none"` が必要なランタイムではそれを指定し、上記の簡潔な探索指示を渡す。本体のスキルや会話全体を子に読み込ませる必要はない。対応モデルやツールが見つからない場合、起動が拒否された場合、または対象パスを読めない場合は、メインがその場で読む。
 
 ## Claude Code
 
-共通スキルのフォルダと、同梱の [探索担当](../assets/claude/project-wiki-search.md) を、利用する Claude Code の環境に置く。既存の同名ファイルは退避するか差分を確認してから更新する。
+共通スキルのフォルダを、利用する Claude Code の環境に置く。探索を委譲する場合は、利用環境で使える軽量・高速のモデル識別子を確認し、導入時に環境変数 `PROJECT_WIKI_SEARCH_MODEL` に指定する。同梱の [探索テンプレート](../assets/claude/project-wiki-search.md) にこの値を加え、ローカルの探索担当を作る。既に探索担当がある場合はその設定を使う。モデルを選べない場合は共通スキルだけを設置し、メインで探索する。
 
 | 設置範囲 | 共通スキル | 探索担当 |
 | --- | --- | --- |
 | ユーザー全体 | `~/.claude/skills/project-wiki/` | `~/.claude/agents/project-wiki-search.md` |
 | 対象リポジトリ | `.claude/skills/project-wiki/` | `.claude/agents/project-wiki-search.md` |
 
-展開済みの `project-wiki` があるディレクトリから、ユーザー全体へ導入する例。リポジトリ内だけに導入する場合は、表の設置先に置き換える。
+展開済みの `project-wiki` があるディレクトリから、ユーザー全体へ導入する例。先に `PROJECT_WIKI_SEARCH_MODEL` を設定する。リポジトリ内だけに導入する場合は、表の設置先に置き換える。
 
 ```powershell
 $source = Join-Path (Get-Location).Path 'project-wiki'
 $skill = Join-Path $HOME '.claude/skills/project-wiki'
 $agent = Join-Path $HOME '.claude/agents/project-wiki-search.md'
 $template = Join-Path $source 'assets/claude/project-wiki-search.md'
+$model = $env:PROJECT_WIKI_SEARCH_MODEL
+if ($model -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._:/@-]*\z') {
+    throw 'PROJECT_WIKI_SEARCH_MODEL に利用するモデル識別子を設定してください。'
+}
 if ((Test-Path -LiteralPath $skill) -or (Test-Path -LiteralPath $agent)) {
     throw '既存のスキルまたはエージェントを確認してください。'
 }
@@ -36,7 +40,10 @@ if (!(Test-Path -LiteralPath $template -PathType Leaf)) {
 }
 $null = New-Item -ItemType Directory -Force (Split-Path $skill), (Split-Path $agent)
 Copy-Item -LiteralPath $source -Destination $skill -Recurse -ErrorAction Stop
-Copy-Item -LiteralPath $template -Destination $agent -ErrorAction Stop
+$profile = (Get-Content -LiteralPath $template -Encoding UTF8 -Raw) -replace '\A---\r?\n', "---`nmodel: '$model'`n"
+$stream = [IO.File]::Open($agent, [IO.FileMode]::CreateNew)
+$writer = [IO.StreamWriter]::new($stream)
+try { $writer.Write($profile) } finally { $writer.Dispose() }
 ```
 
 ```bash
@@ -46,6 +53,14 @@ source_dir="$PWD/project-wiki"
 skill="$HOME/.claude/skills/project-wiki"
 agent="$HOME/.claude/agents/project-wiki-search.md"
 template="$source_dir/assets/claude/project-wiki-search.md"
+export LC_ALL=C
+model="${PROJECT_WIKI_SEARCH_MODEL:-}"
+case "$model" in
+  ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/@-]*)
+    printf '%s\n' 'PROJECT_WIKI_SEARCH_MODEL に利用するモデル識別子を設定してください。' >&2
+    exit 1
+    ;;
+esac
 test -f "$template"
 if test -e "$skill" || test -L "$skill" || test -e "$agent" || test -L "$agent"; then
   printf '%s\n' '既存のスキルまたはエージェントを確認してください。' >&2
@@ -53,12 +68,13 @@ if test -e "$skill" || test -L "$skill" || test -e "$agent" || test -L "$agent";
 fi
 mkdir -p "${skill%/*}" "${agent%/*}"
 cp -R -- "$source_dir" "$skill"
-cp -- "$template" "$agent"
+set -C
+{ printf -- "---\nmodel: '%s'\n" "$model"; tail -n +2 -- "$template"; } > "$agent"
 )
 ```
 
 CLI を使うときは設置先の `scripts` を指定する。Claude Code で `/project-wiki` を開き、`/agents` で `project-wiki-search` を確認する。現在のセッションに反映されなければ新しいセッションで確認する。
 
-委譲ツールが使えるときは `project-wiki-search` を選ぶ。モデルは探索担当の定義にある Claude Code の `haiku` エイリアスに任せる。利用環境での割当てや選べるモデルが変わった場合は、探索担当の `model` をその環境で使える値に更新する。担当が使えない場合やモデルが許可されない場合はメインで範囲を絞って読む。
+委譲ツールが使えるときは、実行時にモデルを再指定せず `project-wiki-search` を選ぶ。使用モデルを変える場合はローカルの探索担当の `model` を更新する。担当が使えない場合やモデルが許可されない場合はメインで範囲を絞って読む。
 
 [Claude Code のスキル](https://code.claude.com/docs/en/skills) · [Claude Code のサブエージェント](https://code.claude.com/docs/en/sub-agents)

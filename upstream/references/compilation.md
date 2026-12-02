@@ -94,7 +94,7 @@ Read `wiki/_index.md` and category indexes. For each key concept:
 6. Generate frontmatter per `references/wiki-structure.md` — include `aliases` for alternate names
    - In `sources:` frontmatter, write exact wiki-root-relative raw paths. Use block-list YAML and quote any path with spaces or punctuation. Do not cite raw files by display title or whitespace-delimited slug.
    - **`sources:` MUST be non-empty for articles compiled from raw files.** If the article has no fetchable raw sources because it was authored from conversation rather than ingested material, set `compiled-from: conversation` in frontmatter instead. Lint rule C18 enforces this — articles with neither will fail at next lint pass.
-7. Add `aliases` in frontmatter for any common alternate names (e.g., `aliases: [GPT, Generative Pre-trained Transformer]`)
+7. Add `aliases` in frontmatter for any common alternate names (e.g., `aliases: [CLI, command-line interface]`)
 8. Set `confidence` in frontmatter based on source credibility AND corroboration:
    - `high`: multiple sources with credibility score 4+ agree, OR single peer-reviewed meta-analysis/systematic review
    - `medium`: single credible source (score 2-3), OR multiple sources partially agree, OR recent findings not yet replicated
