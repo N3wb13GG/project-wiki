@@ -10,6 +10,7 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import quote
+import project_inventory
 import wiki_storage as storage
 from wiki_storage import atomic_write, slug
 
@@ -244,10 +245,15 @@ def write_navigation(path, markdown, *, title, wiki_name):
     atomic_write(path, "\n".join(lines).encode("utf-8"))
 
 
-def indexes(topic, name=None):
+def indexes(topic, name=None, project=False, review=None, *, obsidian_sources=False):
     docs = sorted(articles(topic), key=lambda d: (d["title"], d["id"]))
     name = name or topic.name
     lines = [f"# {name}", link("ツール用途別早見表", "TOOLS.md")]
+    if project:
+        missing = project_inventory.refresh(topic, name, obsidian_sources=obsidian_sources)
+        if review is not None:
+            review.extend(missing)
+        lines[1:1] = [link("プロジェクト概要", "OVERVIEW.md"), link("ファイル一覧", "FILES.md")]
     rows = []
     for category, label in CATEGORIES.items():
         grouped = [d for d in docs if d["category"] == category]
@@ -270,26 +276,25 @@ def indexes(topic, name=None):
 def vault_topics(vault):
     projects = storage.read_registry(vault)
     shared = storage.shared_topics(vault)
-    return [(name, Path(record["root"]) / "wiki") for name, record in sorted(projects.items())] + [
+    return [(name, storage.registered_store(record)) for name, record in sorted(projects.items())] + [
         (name, path) for name, path in sorted(shared.items()) if name not in projects]
 
 
 def vault_index(vault):
     projects = storage.read_registry(vault)
     shared = storage.shared_topics(vault)
-    share_config = Path.home() / ".config/project-wiki/windows-share.json"
-    share = json.loads(share_config.read_text(encoding="utf-8")) if share_config.is_file() else {}
-    share_root = Path(share["root"]) if share.get("root") and share.get("url") else None
     lines = ["# プロジェクト Wiki", "", "## プロジェクト", ""]
     for name, record in sorted(projects.items()):
-        target = Path(record["root"]) / "wiki" / "INDEX.md"
+        target = storage.registered_store(record) / "INDEX.md"
         available = target.resolve() == target and target.is_file()
         hint = "" if available else "（保管庫未接続）"
-        obsidian = "obsidian://open?path=" + quote(str(target), safe="")
-        entry = f"- [{name}]({target.as_uri()}) · [Obsidian]({obsidian})"
-        if share_root and target.is_relative_to(share_root):
-            relative = quote(target.relative_to(share_root).as_posix(), safe="/")
-            entry += f" · [Windows]({share['url'].rstrip('/')}/{relative})"
+        alias = vault / name
+        relative_target = Path(name) / "INDEX.md"
+        try:
+            linked = alias.is_symlink() and alias.resolve(strict=True) == target.parent
+        except (OSError, RuntimeError):
+            linked = False
+        entry = "- " + (link(name, relative_target) if linked else f"[{name}]({target.as_uri()})")
         lines.append(entry + hint)
     lines.extend(["", "## 共通知識", ""])
     for name, path in sorted(shared.items()):
@@ -301,7 +306,7 @@ def vault_index(vault):
     data = json.loads(path.read_text()) if path.exists() else {"default": "<HUB>", "wikis": {"hub": {"path": "<HUB>"}}, "local_wikis": []}
     table = data.setdefault("wikis", {})
     for name, record in projects.items():
-        table.setdefault(name, {})["path"] = str(Path(record["root"]) / "wiki")
+        table.setdefault(name, {})["path"] = str(storage.registered_store(record))
     for name in shared.keys() - projects.keys():
         table.setdefault(name, {})["path"] = "topics/" + name
     atomic_write(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
@@ -368,21 +373,31 @@ def cli():
     args = parser.parse_args()
     os.umask(0o077)
     vault = storage.checked(args.vault.expanduser())
+    obsidian_sources = (vault / ".obsidian-source-links").is_file()
     vault.mkdir(mode=0o700, exist_ok=True, parents=True)
     if args.cmd == "init":
         with storage.lock_file(vault / ".registry.lock"):
             topic = storage.bind_topic(vault, args.topic, args.project_root, args.shared)
+            storage.init_obsidian(vault)
             with storage.locked_topic(topic):
-                indexes(topic, args.topic)
+                if not args.shared:
+                    storage.init_obsidian(topic)
+                review = []
+                indexes(topic, args.topic, not args.shared, review, obsidian_sources=obsidian_sources)
+            if not args.shared:
+                storage.ensure_project_link(vault, args.topic, topic)
             vault_index(vault)
         result = {"topic": args.topic, "wiki": str(topic)}
+        if not args.shared:
+            result["files_to_describe"] = review
     elif args.cmd == "index" and not args.topic:
         skipped = []
         with storage.lock_file(vault / ".registry.lock"):
             for name, target in vault_topics(vault):
                 if target.resolve() == target and target.is_dir():
                     with storage.locked_topic(target):
-                        indexes(target, name)
+                        indexes(target, name, name in storage.read_registry(vault),
+                                obsidian_sources=obsidian_sources)
                 else:
                     skipped.append(name)
             vault_index(vault)
@@ -390,6 +405,9 @@ def cli():
     else:
         name, topic = storage.resolve_topic(vault, args.topic)
         with storage.locked_topic(topic):
+            project = name in storage.read_registry(vault)
+            if project and args.cmd in ("list", "get"):
+                project_inventory.refresh(topic, name, obsidian_sources=obsidian_sources)
             if args.cmd == "get":
                 result, _ = read_article(topic, article_path(topic, args.id))
             elif args.cmd == "list":
@@ -397,7 +415,7 @@ def cli():
                           for d in articles(topic)]
             else:
                 result = put(topic, args) if args.cmd == "put" else {"topic": name, "wiki": str(topic)}
-                indexes(topic, name)
+                indexes(topic, name, project, obsidian_sources=obsidian_sources)
         # Registration alone changes global navigation. Ordinary puts only write local files.
         if args.cmd == "index":
             with storage.lock_file(vault / ".registry.lock"):

@@ -49,6 +49,25 @@ def atomic_write(path, data):
         temp_path.unlink(missing_ok=True)
 
 
+def init_obsidian(store):
+    config = checked(store / ".obsidian")
+    config.mkdir(exist_ok=True)
+    app = checked(config / "app.json")
+    try:
+        with app.open("x", encoding="utf-8") as stream:
+            stream.write("{}\n")
+    except FileExistsError:
+        if not app.is_file():
+            raise ValueError(f"expected Obsidian settings file: {app}")
+    ignore = checked(config / ".gitignore")
+    existing = ignore.read_bytes() if ignore.exists() else b""
+    missing = [rule for rule in (b"/workspace.json", b"/workspace-mobile.json")
+               if rule not in existing.splitlines()]
+    if missing:
+        separator = b"\n" if existing and not existing.endswith(b"\n") else b""
+        atomic_write(ignore, existing + separator + b"\n".join(missing) + b"\n")
+
+
 @contextlib.contextmanager
 def lock_file(path):
     checked(path)
@@ -70,6 +89,8 @@ def read_registry(hub):
         raise ValueError(f"invalid registry: {path}")
     for name, entry in data["projects"].items():
         slug(name)
+        if isinstance(entry, dict) and entry.get("store", "wiki") not in ("wiki", "project-wiki"):
+            raise ValueError(f"invalid store for {name}")
         if not isinstance(entry, dict) or not Path(entry.get("root", "")).is_absolute():
             raise ValueError(f"invalid project root for {name}")
     return data["projects"]
@@ -84,7 +105,7 @@ def shared_topics(hub):
 
 
 def registered_store(entry):
-    return checked(Path(entry["root"]) / "wiki")
+    return checked(Path(entry["root"]) / entry.get("store", "wiki"))
 
 
 def git(cwd, *args):
@@ -138,6 +159,27 @@ def resolve_topic(hub, name=None, cwd=None):
     return name, target
 
 
+def project_link(hub, name, target):
+    if slug(name).casefold() in {"topics", "index.md", "projects.json", "wikis.json"}:
+        raise ValueError(f"project name conflicts with the Wiki hub: {name}")
+    link = hub / name
+    if link.is_symlink():
+        try:
+            if link.resolve() == target:
+                return link
+        except (RuntimeError, OSError):
+            pass
+    if os.path.lexists(link):
+        raise ValueError(f"project link path already in use: {link}")
+    return link
+
+
+def ensure_project_link(hub, name, target):
+    link = project_link(hub, name, target)
+    if not link.is_symlink():
+        link.symlink_to(target, target_is_directory=True)
+
+
 def bind_topic(hub, name, root=None, shared=False):
     name = slug(name)
     registry = read_registry(hub)
@@ -156,13 +198,35 @@ def bind_topic(hub, name, root=None, shared=False):
     if not root.is_dir() or root.is_relative_to(hub) or hub.is_relative_to(root):
         raise ValueError("choose an existing project directory separate from the Wiki hub")
     record = {"root": str(root), "identity": repo_identity(root)}
-    if name in registry and registry[name]["root"] != str(root):
-        raise ValueError("name is already bound to a different project")
+    previous = registry.get(name)
+    moved = previous is not None and previous["root"] != str(root)
+    if moved:
+        old_root = Path(previous["root"])
+        try:
+            old_root.lstat()
+        except FileNotFoundError:
+            if not record["identity"] or record["identity"] != previous.get("identity"):
+                raise ValueError("the previous root is missing and the repository identity differs")
+        else:
+            raise ValueError("name is already bound to a different project")
     if any(key != name and entry["root"] == str(root) for key, entry in registry.items()):
         raise ValueError("project root already has another name")
     if name in shared_topics(hub) and name not in registry:
         raise ValueError("shared topic with this name still exists; relocate its contents before binding")
-    target = checked(root / "wiki")
+    record["store"] = registry.get(name, {}).get("store", "wiki" if name in registry else "project-wiki")
+    target = registered_store(record)
+    link = hub / name
+    if moved:
+        index = checked(target / "INDEX.md")
+        if not index.is_file():
+            raise ValueError("the relocated Wiki must already have an INDEX.md")
+        old_target = Path(previous["root"]) / record["store"]
+        if link.is_symlink() and link.readlink() == old_target:
+            with tempfile.TemporaryDirectory(dir=hub, prefix=".wiki-link-") as stage:
+                draft = Path(stage) / name
+                draft.symlink_to(target, target_is_directory=True)
+                os.replace(draft, link)
+    project_link(hub, name, target)
     target.mkdir(exist_ok=True)
     registry[name] = record
     data = {"version": 1, "projects": registry}

@@ -1,0 +1,6 @@
+/* Keep the generated source namespace and registries out of File Explorer. */
+.nav-files-container .nav-folder:has(> .nav-folder-title[data-path="_project-files"]),
+.nav-files-container .nav-file:has(> .nav-file-title[data-path="projects.json"]),
+.nav-files-container .nav-file:has(> .nav-file-title[data-path="wikis.json"]) {
+  display: none;
+}

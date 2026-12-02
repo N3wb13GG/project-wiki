@@ -1,0 +1,4 @@
+{
+  "enableEdit": false,
+  "extensions": "py,ps1,psm1,sh,bash,zsh,fish,ts,tsx,js,jsx,mjs,cjs,cs,cpp,cc,c,h,hpp,sql,yml,yaml,toml,rs,go,lua,gd,gdshader,bat,cmd,rb,php,pl,r,dart,kt,swift,vue,svelte,ini,conf,env,xml,html,css,scss,less,json5,jsonc,tf,tfvars,hcl,proto,graphql,gql,json,csv,txt,example,lock,gitignore,editorconfig,cmake,makefile,dockerfile"
+}

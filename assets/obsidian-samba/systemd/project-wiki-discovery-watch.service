@@ -1,0 +1,17 @@
+[Unit]
+Description=Watch the workspace for new project Wikis
+After=local-fs.target
+
+[Service]
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=/usr/bin/python3 -B @HOME@/.local/lib/project-wiki/watch.py
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@HOME@/.project-wiki @ROOTS@
+
+[Install]
+WantedBy=multi-user.target

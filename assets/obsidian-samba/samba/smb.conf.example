@@ -1,0 +1,19 @@
+[global]
+    server role = standalone server
+    interfaces = lo @INTERFACE@
+    bind interfaces only = yes
+    smb ports = 445
+    hosts allow = 127.0.0.1 @LAN@
+    server min protocol = SMB3_00
+    smb3 directory leases = no
+    server signing = mandatory
+    load printers = no
+    disable spoolss = yes
+
+[wiki]
+    path = /srv/project-wiki-view
+    veto files = /.sessions/.article-writer.lock/.registry.lock/
+    valid users = @USER@
+    read only = no
+    guest ok = no
+    follow symlinks = no

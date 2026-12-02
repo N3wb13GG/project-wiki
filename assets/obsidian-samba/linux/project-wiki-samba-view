@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Reconcile the Samba Wiki view with the canonical Wiki and FILES.md."""
+
+import argparse
+import ctypes
+from contextlib import contextmanager
+import json
+import os
+import platform
+from pathlib import Path
+import pwd
+import re
+import stat
+import sys
+import tempfile
+from urllib.parse import quote
+
+sys.path.insert(0, "/usr/local/bin")
+from obsidian_catalog import catalog_source_links, relative_parts, source_mapping
+
+VIEW = Path("/srv/project-wiki-view")
+SOURCES = VIEW / "_project-files"
+DIRECTORY = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
+READ_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+PROTECTED = tuple(Path(path) for path in ("/boot", "/dev", "/etc", "/proc", "/root",
+                                           "/run", "/sys", "/usr", "/var/cache",
+                                           "/var/lib", "/var/log", "/var/spool"))
+FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+LIBC = ctypes.CDLL(None, use_errno=True)
+LIBC.syscall.restype = ctypes.c_long
+
+
+@contextmanager
+def opened(root, parts, flags):
+    """Open each path component beneath root, without following symlinks."""
+    descriptor = os.dup(root)
+    try:
+        for offset, name in enumerate(parts):
+            next_fd = os.open(name, flags if offset == len(parts) - 1 else DIRECTORY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = next_fd
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def read(fd, limit):
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != UID or info.st_size > limit:
+        raise ValueError("invalid metadata file")
+    with os.fdopen(os.dup(fd), "rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("metadata too large")
+    return data
+
+
+def syscall(number, *arguments):
+    result = LIBC.syscall(number, *arguments)
+    if result < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    return result
+
+
+def attach(fd, target, readonly):
+    # Linux open_tree, mount_setattr and move_mount. A detached mount can be
+    # made read-only before publication, and refers to the already checked fd.
+    mount = syscall(428, fd, b"", os.O_CLOEXEC | 1 | 0x1000)
+    try:
+        if readonly:
+            attributes = (ctypes.c_uint64 * 4)(1 | 2 | 4 | 8, 0, 0, 0)
+            syscall(442, mount, b"", 0x1000, ctypes.byref(attributes), ctypes.sizeof(attributes))
+        syscall(429, mount, b"", -100, os.fsencode(target), 4)
+    finally:
+        os.close(mount)
+
+
+def detach(target):
+    if LIBC.umount2(os.fsencode(target), 2) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
+def mountpoints():
+    result = set()
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        encoded = line.split(" ", 5)[4]
+        path = Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), encoded))
+        if path.is_relative_to(VIEW):
+            result.add(path)
+    return result
+
+
+def show(fd, target, mounted, wanted, readonly=False):
+    original = os.fstat(fd)
+    if original.st_uid != UID:
+        raise ValueError("unexpected file owner")
+    if target in mounted:
+        current = target.stat()
+        if (current.st_dev, current.st_ino) == (original.st_dev, original.st_ino):
+            wanted.add(target)
+            return
+        detach(target)
+        mounted.remove(target)
+
+    target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if stat.S_ISDIR(original.st_mode):
+        target.mkdir(mode=0o755, exist_ok=True)
+    else:
+        target.touch(mode=0o444, exist_ok=True)
+    attach(fd, target, readonly)
+    wanted.add(target)
+
+
+def allowed(name, data):
+    rows = dict(catalog_source_links(data.decode("utf-8")))
+    mapping = source_mapping(rows)
+    namespace = f"../_project-files/{name}/"
+    for original, display in rows.items():
+        expected = mapping.get(original)
+        if expected and (display is None or display == namespace + expected):
+            yield relative_parts(original), relative_parts(expected)
+
+
+def publish(name, data):
+    target = VIEW / name
+    if target.is_file() and target.read_bytes() == data:
+        return
+    with tempfile.NamedTemporaryFile(dir=VIEW, prefix=".wiki-view-", delete=False) as update:
+        staged = Path(update.name)
+        try:
+            update.write(data)
+            update.flush()
+            staged.chmod(0o644)
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+@contextmanager
+def as_account(account):
+    """Use normal Unix DAC, ACLs and groups while opening source descriptors."""
+    uid, gid = os.geteuid(), os.getegid()
+    groups = os.getgroups()
+    try:
+        os.initgroups(account.pw_name, account.pw_gid)
+        os.setegid(account.pw_gid)
+        os.seteuid(account.pw_uid)
+        yield
+    finally:
+        os.seteuid(uid)
+        os.setegid(gid)
+        os.setgroups(groups)
+
+
+def project_path(raw):
+    path = Path(raw)
+    home_hub = BASE / ".project-wiki"
+    if (not path.is_absolute() or str(path) != raw or path == Path("/")
+            or ".." in path.parts
+            or any(part.startswith(".") for part in path.parts[1:])
+            or any(path.is_relative_to(folder) for folder in PROTECTED)
+            or any(path.is_relative_to(folder) or folder.is_relative_to(path)
+                   for folder in (VIEW, home_hub))):
+        raise ValueError("unsafe registry project path")
+    return path
+
+
+def check_search(fd):
+    if not os.access(".", os.X_OK, dir_fd=fd, effective_ids=True):
+        raise PermissionError("project path is not searchable")
+
+
+def refresh_navigation(projects, topics):
+    tree = {name: {"root": name, "store": "."} for name in projects}
+    routes = {"hub": {"path": "<HUB>"}}
+    routes.update({name: {"path": name} for name in projects})
+    routes.update({name: {"path": f"topics/{name}"} for name in topics})
+
+    def lines(entries, prefix=""):
+        return [f"- [{name}]({prefix}{quote(name)}/INDEX.md)" for name in entries]
+
+    header = ['---', 'title: "プロジェクト Wiki"', 'type: "index"', 'wiki: "hub"', '---',
+              '', '# プロジェクト Wiki', '', '## プロジェクト', '']
+    index = header + lines(projects) + ['', '## 共通知識', ''] + lines(topics, 'topics/')
+    publish("projects.json", (json.dumps({"version": 1, "projects": tree}, ensure_ascii=False) + "\n").encode())
+    publish("wikis.json", (json.dumps({"default": "<HUB>", "wikis": routes, "local_wikis": []},
+                                     ensure_ascii=False) + "\n").encode())
+    publish("INDEX.md", ("\n".join(index) + "\n").encode())
+
+
+def reconcile(filesystem, account):
+    mounted = mountpoints()
+    wanted = set()
+    projects = []
+    topics = []
+    hub_parts = list(BASE.parts[1:]) + [".project-wiki"]
+    names = {item.casefold() for item in (".obsidian", "topics", "_project-files", "INDEX.md",
+                                           "projects.json", "wikis.json")}
+    with as_account(account), opened(filesystem, hub_parts, DIRECTORY) as hub:
+        try:
+            with opened(hub, ["projects.json"], FILE) as fd:
+                registry = json.loads(read(fd, 4_000_000))
+        except FileNotFoundError:
+            registry = {"version": 1, "projects": {}}
+        if registry.get("version") != 1 or not isinstance(registry.get("projects"), dict):
+            raise ValueError("invalid project registry")
+        records = registry["projects"]
+
+    for name in (".obsidian", "topics"):
+        with as_account(account), opened(filesystem, hub_parts + [name], READ_DIRECTORY) as folder:
+            check_search(folder)
+            descriptor = os.dup(folder)
+        try:
+            show(descriptor, VIEW / name, mounted, wanted)
+        finally:
+            os.close(descriptor)
+
+    for name, record in sorted(records.items()):
+        try:
+            if len(relative_parts(name)) != 1 or not re.fullmatch(r"[\w][\w.-]*", name):
+                raise ValueError("invalid registry name")
+            if name.casefold() in names:
+                raise ValueError("conflicting registry name")
+            names.add(name.casefold())
+            if not isinstance(record, dict):
+                raise ValueError("invalid registry record")
+            store = record.get("store", "wiki")
+            if store not in {"project-wiki", "wiki"}:
+                raise ValueError("unexpected registry store")
+            root = project_path(record["root"])
+            publish_project(filesystem, account, root, store, name, mounted, wanted, projects)
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            print(f"{name}: {error}", flush=True)
+
+    with as_account(account), opened(filesystem, hub_parts + ["topics"], READ_DIRECTORY) as folder:
+        for name in sorted(os.listdir(folder)):
+            if not re.fullmatch(r"[\w][\w.-]*", name) or name in projects:
+                continue
+            try:
+                with opened(folder, [name, "INDEX.md"], FILE) as index:
+                    read(index, 4_000_000)
+                topics.append(name)
+            except (ValueError, OSError):
+                continue
+    refresh_navigation(projects, topics)
+    cleanup(mounted, wanted)
+
+
+@contextmanager
+def user_project(filesystem, account, root, store):
+    with as_account(account), opened(filesystem, root.parts[1:], READ_DIRECTORY) as project:
+        check_search(project)
+        if os.fstat(project).st_uid != UID:
+            raise ValueError("unexpected project owner")
+        with opened(project, [store], READ_DIRECTORY) as wiki:
+            check_search(wiki)
+            if os.fstat(wiki).st_uid != UID:
+                raise ValueError("unexpected Wiki owner")
+            with opened(wiki, ["INDEX.md"], FILE) as index:
+                read(index, 4_000_000)
+            try:
+                with opened(wiki, ["FILES.md"], FILE) as index:
+                    manifest = read(index, 10_000_000)
+            except FileNotFoundError:
+                manifest = b""
+            pins = os.dup(project), os.dup(wiki)
+    try:
+        yield pins[0], pins[1], manifest
+    finally:
+        for descriptor in pins:
+            os.close(descriptor)
+
+
+def source_pin(project, account, path):
+    with as_account(account), opened(project, path, os.O_PATH | os.O_NOFOLLOW) as data:
+        info = os.fstat(data)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != UID:
+            return None
+        # Opening the already pinned inode uses the account's actual read permission.
+        return os.open(f"/proc/self/fd/{data}", FILE & ~os.O_NOFOLLOW)
+
+
+def publish_project(filesystem, account, root, store, name, mounted, wanted, projects):
+    with user_project(filesystem, account, root, store) as (project, wiki, manifest):
+        show(wiki, VIEW / name, mounted, wanted)
+        projects.append(name)
+        for path, display in allowed(name, manifest):
+            try:
+                descriptor = source_pin(project, account, path)
+            except (FileNotFoundError, NotADirectoryError, PermissionError):
+                continue
+            if descriptor is not None:
+                try:
+                    show(descriptor, SOURCES.joinpath(name, *display), mounted, wanted, readonly=True)
+                finally:
+                    os.close(descriptor)
+
+
+def cleanup(mounted, wanted):
+    for target in sorted(mounted - wanted, key=lambda path: len(path.parts), reverse=True):
+        detach(target)
+    for current, dirs, files in os.walk(SOURCES, topdown=False):
+        folder = Path(current)
+        for filename in files:
+            target = folder / filename
+            if target not in wanted:
+                target.unlink()
+        if folder != SOURCES and not any(folder.iterdir()):
+            folder.rmdir()
+    for target in VIEW.iterdir():
+        if target != SOURCES and target.is_dir() and target not in wanted:
+            target.rmdir()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("account", help="Linux account that owns the Wiki and workspace")
+    args = parser.parse_args()
+    account = pwd.getpwnam(args.account)
+    global BASE, UID
+    BASE = Path(account.pw_dir)
+    UID = account.pw_uid
+    if UID == 0 or not BASE.is_absolute() or BASE.resolve() != BASE:
+        parser.error("use an unprivileged account with a real home directory")
+    if os.geteuid() != 0:
+        parser.error("bind mounts require root")
+    if platform.machine() != "x86_64":
+        parser.error("this mount helper targets Linux x86-64")
+    os.umask(0o022)
+    fd = os.open("/", DIRECTORY)
+    try:
+        for path in (VIEW.parent, VIEW, SOURCES):
+            if path != VIEW.parent:
+                path.mkdir(mode=0o755, exist_ok=True)
+            with opened(fd, path.parts[1:], DIRECTORY) as directory:
+                info = os.fstat(directory)
+                if info.st_uid != 0 or info.st_mode & 0o022:
+                    raise ValueError(f"unsafe view directory: {path}")
+        reconcile(fd, account)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    main()

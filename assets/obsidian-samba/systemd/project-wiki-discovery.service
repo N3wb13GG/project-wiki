@@ -1,0 +1,12 @@
+[Unit]
+Description=Discover and register project wikis
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=/usr/bin/python3 -B @HOME@/.local/lib/project-wiki/discover.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@HOME@/.project-wiki @ROOTS@

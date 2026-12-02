@@ -1,0 +1,10 @@
+[Unit]
+Description=Publish Wiki registrations to Samba when the registry changes
+
+[Path]
+PathChanged=@HOME@/.project-wiki/projects.json
+PathChanged=@HOME@/.project-wiki/INDEX.md
+Unit=project-wiki-samba-view.service
+
+[Install]
+WantedBy=multi-user.target

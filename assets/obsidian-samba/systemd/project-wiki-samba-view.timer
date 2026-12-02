@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the Samba Wiki file view
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=30s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

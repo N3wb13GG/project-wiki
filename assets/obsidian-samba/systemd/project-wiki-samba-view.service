@@ -1,0 +1,7 @@
+[Unit]
+Description=Reconcile the Samba Wiki file view
+Before=smb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/local/bin/project-wiki-samba-view @USER@
