@@ -2,6 +2,16 @@
 
 同じ Windows PC の WSL 2 は [WSL 用の手順](wsl.md) を使う。外部 Linux ホストへの SSH は Linux 側で Codex や Wiki CLI を実行し、ZIP を転送するために使う。Windows の Obsidian で読む場合は [Samba の導入手順](obsidian-samba.md) に沿って `\\SERVER\wiki` を開き、その共有保管庫で **Code Viewer** と **Vault File Refresh** をインストール・有効化する。SSH で CLI だけを使う場合は Obsidian の準備を省ける。
 
+## Codex デスクトップの SSH プロジェクト
+
+1. Codex で接続先の SSH プロジェクトを開き、そのプロジェクトを選んでチャットを開始する。この章の実行先は、そのチャットで開いた Linux の作業環境。スキルと Wiki は接続先に置く。
+2. チャットのシェルで `pwd` と `git rev-parse --show-toplevel` を確認し、対象のリポジトリ、接続先の `~/.codex/skills/project-wiki/SKILL.md`、`~/.project-wiki/projects.json` を照合する。選択中の作業フォルダにリポジトリが複数あるときは、対象を特定してから、そのリポジトリへ移動する。
+3. 対象の作業ディレクトリで [読み書きする](../SKILL.md#読み書きする) の `wiki list`、`wiki get`、`wiki put` を実行する。CLI は既存の登録から対象を解決するので、登録済みなら `init` を繰り返す必要はない。既存記事の編集には取得したハッシュを `--expect` に渡す。対象や接続先が曖昧な場合は Wiki 操作を止める。
+
+同じ操作は接続先のファイルに直接反映される。Windows 側の Wiki コピーや保管庫の用意は不要。ローカルのチャットで同じ名前のプロジェクトや登録名が見えていても、そのチャットから接続先へ転送しない。
+
+以下は手動で SSH を接続し、接続先を準備する場合の手順。
+
 ## 初回接続
 
 PowerShell でクライアントを確認する。未導入の場合は管理者 PowerShell で追加する。
