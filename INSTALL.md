@@ -4,7 +4,7 @@ Codex がプロジェクトごとの Markdown Wiki を読み書きするスキ�
 
 ## インストール
 
-記事管理と HTML 書き出しは Linux 用です。動作確認環境は Arch Linux、Python 3.13、Git、Codex CLI です。Windows の Codex で外部 Linux の Wiki を使う場合は [Codex の SSH プロジェクト](references/ssh.md#codex-デスクトップの-ssh-プロジェクト)を開き、接続先にスキルを配置してください。独立した環境として [同じ PC の WSL 2](references/wsl.md) でも使えます。[手動で SSH 接続する手順](references/ssh.md#初回接続)もあります。HTML 用の Markdown パーサーと図の表示ライブラリは同梱しています。
+記事管理と HTML 書き出しは Linux 用です。動作確認環境は Arch Linux、Python 3.13、Git、Codex CLI です。Windows の Codex で外部 Linux の Wiki を使う場合は、接続先にスキルを配置してください。[SSH プロジェクトを開いたチャット](references/ssh.md#codex-デスクトップの-ssh-プロジェクト)で使えます。また、Windows 側にもスキルを配置しておくと、[ローカルチャットで名前を指定された登録済み SSH プロジェクト](references/ssh.md#ローカルチャットから登録済み-ssh-プロジェクトを操作する)でも使えます。独立した環境として [同じ PC の WSL 2](references/wsl.md) でも使えます。[手動で SSH 接続する手順](references/ssh.md#初回接続)もあります。HTML 用の Markdown パーサーと図の表示ライブラリは同梱しています。
 
 ZIP を展開し、中の `project-wiki` フォルダを Codex のスキルディレクトリに置きます。標準の配置は `~/.codex/skills/project-wiki/SKILL.md` です。新規導入時は ZIP のあるディレクトリで実行できます。
 
