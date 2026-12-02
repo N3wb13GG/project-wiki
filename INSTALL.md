@@ -1,6 +1,6 @@
 # project-wiki 導入ガイド
 
-Codex がプロジェクトごとの Markdown Wiki を読み書きするスキルです。Windows と Linux で、それぞれのローカルプロジェクトに `project-wiki/` を作れます。各環境の `~/.project-wiki/INDEX.md` は、その環境のプロジェクトと共有トピックの入口です。
+Codex と Claude Code からプロジェクトごとの Markdown Wiki を読み書きするスキルです。Windows と Linux で、それぞれのローカルプロジェクトに `project-wiki/` を作れます。各環境の `~/.project-wiki/INDEX.md` は、その環境のプロジェクトと共有トピックの入口です。
 
 ## Windows 単体でインストールする
 
@@ -94,6 +94,10 @@ py -3 -B (Join-Path $target 'scripts/export_html.py')
 ```bash
 python3 -B "$skill/scripts/export_html.py"
 ```
+
+## Wiki 探索の委譲と Claude Code への導入
+
+[探索を担当するサブエージェントの手順](references/search-agent.md)に、Codex での実行時の選び方と、Claude Code へ共通スキルと探索担当を設置する手順があります。
 
 ## 必要に応じて別環境と連携する
 
