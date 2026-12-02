@@ -8,14 +8,25 @@ from urllib.parse import quote, unquote
 
 NAMESPACE = "../_project-files/"
 PORTABLE_LABEL = "元のパス"
-HELP = "Obsidian ではファイル名をクリックして開く。行番号付きの項目は、開いたソースで表示された行番号を探す。元のパスはプロジェクト内の相対リンク。"
+OLD_HELP = "Obsidian ではファイル名をクリックして開く。行番号付きの項目は、開いたソースで表示された行番号を探す。元のパスはプロジェクト内の相対リンク。"
+HELP = "Obsidian ではファイル名からこのプロジェクトのファイルを開く。リンクのないパスはプロジェクト内の位置を示す。行番号付きの項目は、開いたソースで表示された行番号を探す。"
 PRIVATE_DIRS = {".git", ".ssh", ".gnupg", ".vs", ".temp", "node_modules", "project-wiki"}
 PRIVATE_TYPES = {".key", ".pem", ".p12", ".pfx", ".sqlite", ".vsidx", ".kdbx"}
 DEVICE = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)")
 LINK = re.compile(r"\[((?:\\.|[^\]\\])*)\]\(([^\s)]+)\)")
 PORTABLE = re.compile(r"(?P<path>\.\./[^#\s)]+)(?:#L(?P<line>\d+))?$")
 EVIDENCE = re.compile(r"^  - (?:処理例|ルート設定|ソース内の定義例|SQL の変更対象例|相対 import の記述箇所)　")
-DUAL = re.compile(r" \[" + PORTABLE_LABEL + r"\]\(([^\s)]+)\)")
+LABEL = r"(?:\\.|[^\]\\])*"
+OLD_DUAL = re.compile(r" \[" + PORTABLE_LABEL + r"\]\((?P<original>[^\s)]+)\)")
+PATH_LABEL = PORTABLE_LABEL + r" `(?P<original>[^`\s)]+)`"
+QUALIFIED = re.compile(r" \[" + PATH_LABEL + r"\]\(\.\./_project-files/[^\s)]+\)")
+ORIGINAL = re.compile(r" <!-- project-wiki-source: (?P<original>\.\./[^\s>)]+) -->")
+UNLINKED = re.compile(r"- \*\*(?P<label>(?:\\.|[^\\])*?)\*\* （`(?P<original>\.\./[^`\s)]+)`）")
+EVIDENCE_LINK = re.compile(
+    r"\[(?P<label>" + LABEL + r")\]\("
+    r"(?P<target>\.\./[^#\s)]+(?:#L\d+)?)\)"
+    r"(?: \[" + PORTABLE_LABEL + r"\]\((?P<legacy>\.\./[^#\s)]+#L\d+)\))?"
+)
 
 
 def relative_parts(path):
@@ -46,6 +57,9 @@ def display_parts(parts):
 
 
 def source_row(line):
+    literal = UNLINKED.match(line)
+    if literal:
+        return literal["label"], literal["original"], None, literal.end()
     match = LINK.match(line, 2) if line.startswith("- ") else None
     if match is None:
         return None
@@ -53,14 +67,19 @@ def source_row(line):
     suffix = match.end()
     display = None
     if target.startswith(NAMESPACE):
-        fallback = DUAL.match(line, suffix)
-        if fallback is None:
-            return None
-        display, target, suffix = target, fallback[1], fallback.end()
+        display = target
+        original = ORIGINAL.match(line, suffix) or QUALIFIED.match(line, suffix) or OLD_DUAL.match(line, suffix)
+        if original:
+            target, suffix = original["original"], original.end()
+        else:
+            _, separator, path = display[len(NAMESPACE):].partition("/")
+            if not separator or not path:
+                return None
+            target = "../" + path
     portable = PORTABLE.fullmatch(target)
     if portable is None or portable["line"] is not None:
         return None
-    return match, target, display, suffix
+    return match[1], target, display, suffix
 
 
 def decoded_source(target):
@@ -123,34 +142,34 @@ def add_source_links(text, name):
     targets = source_mapping(paths)
     namespace = NAMESPACE + quote(name, safe="") + "/"
 
-    def replace(match):
-        portable = PORTABLE.fullmatch(match[2])
-        if portable is None:
-            return match[0]
+    def render(label, original):
         try:
-            display = targets.get(decoded_source(match[2]))
+            display = targets.get(decoded_source(original))
         except UnicodeError:
             display = None
         if not display:
-            return match[0]
+            return f"**{label}** （`{original}`）"
         url = namespace + quote(display, safe="/")
-        return f"[{match[1]}]({url}) [{PORTABLE_LABEL}]({match[2]})"
+        metadata = f" <!-- project-wiki-source: {original} -->" if original != "../" + quote(display, safe="/") else ""
+        return f"[{label}]({url}){metadata}"
+
+    def replace_evidence(match):
+        target = match["legacy"] or match["target"]
+        portable = PORTABLE.fullmatch(target)
+        if portable is None or portable["line"] is None or target.startswith(NAMESPACE):
+            return match[0]
+        return render(match["label"], target)
 
     result = []
     for line in text.splitlines(keepends=True):
         row = source_row(line)
-        if row and row[2] is None:
-            match = row[0]
-            line = line[:match.start()] + replace(match) + line[match.end():]
+        if row:
+            label, original, _, suffix = row
+            line = "- " + render(label, original) + line[suffix:]
         elif EVIDENCE.match(line):
-            line = re.sub(
-                r"\[((?:\\.|[^\]\\])*)\]\((\.\./[^#\s)]+#L\d+)\)"
-                r"(?! \[" + PORTABLE_LABEL + r"\])",
-                lambda match: match[0] if match[1] == PORTABLE_LABEL else replace(match),
-                line,
-            )
+            line = EVIDENCE_LINK.sub(replace_evidence, line)
         result.append(line)
-    updated = "".join(result)
+    updated = "".join(result).replace(OLD_HELP + "\n", HELP + "\n", 1)
     if HELP not in updated:
         title = "# ファイル一覧\n\n"
         updated = updated.replace(title, title + HELP + "\n\n", 1)

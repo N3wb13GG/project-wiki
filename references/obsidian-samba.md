@@ -102,6 +102,6 @@ sudo systemctl restart smb.service
 ## 動作確認・切り戻し
 
 - Linux で `systemctl list-timers 'project-wiki-*'`、`systemctl status project-wiki-samba-view.path`、`journalctl -u project-wiki-samba-view.service -u project-wiki-discovery-watch.service -n 50` を確認する。未登録 Wiki の探索範囲は `/etc/project-wiki/roots.json`、共有の元になる登録済みルートは Linux の `projects.json`、公開済みの項目は Samba 側 `INDEX.md` と `findmnt` で確認する。
-- Windows で総合索引 → プロジェクトの `INDEX.md` → `FILES.md` → ソースを開く。通常のノートの編集が Linux の実体へ反映され、`_project-files` のファイルは読み取り専用であることを確認する。拡張子がないファイルは `.txt`、先頭がドットの要素はアンダースコア付きになる。「元のパス」はプロジェクト内の相対パスで、行番号付きの項目は Code Viewer の行番号を参照する。ソースの公開前に `FILES.md` と `.gitignore` を確認する。一般的な秘密ファイルの除外に加え、機密を置く別名のファイルは一覧から外す。
+- Windows で総合索引 → プロジェクトの `INDEX.md` → `FILES.md` → ソースを開く。通常のノートの編集が Linux の実体へ反映され、`_project-files` のファイルは読み取り専用であることを確認する。拡張子がないファイルは `.txt`、先頭がドットの要素はアンダースコア付きになる。ファイル名からそのプロジェクトのソースを開く。行番号付きの項目は Code Viewer の行番号を参照する。ソースの公開前に `FILES.md` と `.gitignore` を確認する。一般的な秘密ファイルの除外に加え、機密を置く別名のファイルは一覧から外す。
 - 探索を試す場合は任意設定した探索ルートに試験用のプロジェクトを作り、`project-wiki/` に試験用 Markdown を追加する。監視ログ、登録簿、Samba INDEX、開いたままの Obsidian が順に更新されるか確認する。SMB で新規項目が見えるのに Obsidian が更新されない場合は Vault File Refresh の有効状態を確認する。
 - 停止する場合は、導入した path・timer・watch を `systemctl disable --now` し、実行中の oneshot を停止する。クライアントを切断してから `[wiki]` と変更した Samba 設定を導入前に戻し、`testparm` 後にサービスへ反映する。専用パス以下のマウントだけを `findmnt -l -o TARGET,SOURCE,OPTIONS` で照合し、深い順に個別に `umount` する。マウントが残る間は専用パスを再帰削除しない。ソース向けリンクも止める場合は `.obsidian-source-links` を退避し、`wiki.py index` で再生成する。
