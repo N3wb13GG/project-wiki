@@ -2,6 +2,12 @@
 
 Codex と Claude Code からプロジェクトごとの Markdown Wiki を読み書きするスキルです。Windows と Linux で、それぞれのローカルプロジェクトに `project-wiki/` を作れます。各環境の `~/.project-wiki/INDEX.md` は、その環境のプロジェクトと共有トピックの入口です。
 
+## 親エージェントから探索役を使う
+
+導入先で親が読む指示ファイル（Codex の `AGENTS.md`、Claude Code の `CLAUDE.md`）には次の運用を記す。
+
+> 登録済みプロジェクトでファイル・実装・設定・根拠を探すときは、依頼に Wiki の指定がなくても必ず `project-wiki` スキルに従う。短い探索でも対象と問いを確定して探索役を起動し、探索役を利用できない場合のみ親が同じ手順で調べる。
+
 ## Windows 単体でインストールする
 
 PowerShell から Python 3.9 以降、Git、ripgrep を利用できることを確認します。以下は Python Launcher（`py.exe`）を使う例です。Launcher がなく、コマンド名が `python` の場合は `py -3` を `python` に置き換えます。
