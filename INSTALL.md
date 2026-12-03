@@ -99,6 +99,8 @@ python3 -B "$skill/scripts/export_html.py"
 
 [探索を担当するサブエージェントの手順](references/search-agent.md)に、Codex での実行時の選び方と、Claude Code へ共通スキルと探索担当を設置する手順があります。
 
+用途からツールを実行する `run` の Codex 起動方法と Claude Code 用プロファイルは[ツール実行役の手順](references/run-agent.md)を参照します。
+
 ## 必要に応じて別環境と連携する
 
 - Windows の Codex から外部 Linux の Wiki を扱う場合は [Codex の SSH プロジェクト](references/ssh.md#codex-デスクトップの-ssh-プロジェクト)、または [ローカルチャットからの登録済みプロジェクト指定](references/ssh.md#ローカルチャットから登録済み-ssh-プロジェクトを操作する)を使います。

@@ -22,6 +22,8 @@ Windows と Linux のどちらにも単体でインストールできます。Wi
 
 `INDEX.md` と `TOOLS.md` は毎回ファイル全体を生成します。残したいメモは記事に書いてください。Obsidian では `[type:tools]` で早見表を検索できます。
 
+用途を指定して実行する例は `run "コミット予定の差分を表示する" in "dev-host:/srv/projects/app"` です。ツール実行役が指定先の `TOOLS.md` から操作を選び、結果を返します。[実行役の使い方](references/run-agent.md)
+
 ローカルの Obsidian では `~/.project-wiki/` の総合索引、または対象プロジェクトの `project-wiki/` を開けます。Windows の Obsidian で Linux の Wiki をまとめて閲覧する場合は [Samba または WSL 2 の統合保管庫](references/obsidian-samba.md) から登録済みプロジェクトをまとめて開けます。外部で追加したファイルの反映とソースの閲覧には共有保管庫で Code Viewer と Vault File Refresh を有効化します。[Docker 内で Codex を使う場合](references/docker.md) は、ホストの bind mount と同梱の補助コマンドで Linux 側にも登録できます。
 
 必要なときだけ、図や表を含むオフライン閲覧用の単一 HTML に書き出せます。セッションの自動記録は任意です。
