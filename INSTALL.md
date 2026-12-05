@@ -2,11 +2,11 @@
 
 Codex と Claude Code からプロジェクトごとの Markdown Wiki を読み書きするスキルです。Windows と Linux で、それぞれのローカルプロジェクトに `project-wiki/` を作れます。各環境の `~/.project-wiki/INDEX.md` は、その環境のプロジェクトと共有トピックの入口です。
 
-## 親エージェントから探索役を使う
+## 親エージェントからWiki役を使う
 
 導入先で親が読む指示ファイル（Codex の `AGENTS.md`、Claude Code の `CLAUDE.md`）には次の運用を記す。
 
-> 登録済みプロジェクトでファイル・実装・設定・根拠を探すときは、依頼に Wiki の指定がなくても必ず `project-wiki` スキルに従う。短い探索でも対象と問いを確定して探索役を起動し、探索役を利用できない場合のみ親が同じ手順で調べる。
+> 登録済みプロジェクトでファイル・実装・設定・根拠を探すときは、依頼に Wiki の指定がなくても必ず `project-wiki` スキルに従う。短い探索でも対象と問いを確定して Wiki役に依頼し、Wiki役を利用できない場合のみ親が同じ手順で調べる。同一プロジェクトの関連作業には役ごとに既存の担当を再利用する。
 
 ## Windows 単体でインストールする
 
@@ -94,18 +94,18 @@ Linux 単体では、登録簿も Markdown も Linux 側に保存されます。
 記事を一つ以上作成したら、対象プロジェクトで HTML に書き出せます。
 
 ```powershell
-py -3 -B (Join-Path $target 'scripts/export_html.py')
+py -3 -B (Join-Path $target 'scripts/wiki.py') export-html
 ```
 
 ```bash
-python3 -B "$skill/scripts/export_html.py"
+python3 -B "$skill/scripts/wiki.py" export-html
 ```
 
-## Wiki 探索の委譲と Claude Code への導入
+## 役別プロンプトの導入
 
-[探索を担当するサブエージェントの手順](references/search-agent.md)に、Codex での実行時の選び方と、Claude Code へ共通スキルと探索担当を設置する手順があります。
+Codex は SKILL.md の起動手順から役別プロンプトを参照する。Claude Code は [Wiki役](assets/claude/project-wiki-knowledge.md) と [tools役](assets/claude/project-wiki-tools.md) を、使用する範囲の `.claude/agents/` に同じファイル名で配置する。両プロファイルは `model: haiku` と `effort: low` を含む。配置後に `/agents` で両役のモデルを確認する。
 
-用途からツールを実行する `run` の Codex 起動方法と Claude Code 用プロファイルは[ツール実行役の手順](references/run-agent.md)を参照します。
+初回のセッションフックは[初回設定](upstream/FIRST-USE.md)で登録状況を確認し、有効化はユーザーの意思を確認する。
 
 ## 必要に応じて別環境と連携する
 

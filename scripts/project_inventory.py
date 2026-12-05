@@ -50,12 +50,41 @@ def directory_tree(files):
     return lines + ["```"]
 
 
+def navigation_dates(text):
+    """Remove managed day fields from the frontmatter for content comparison."""
+    if not text.startswith("---\n"):
+        return {}, text
+    end = re.search(r"(?m)^---[ \t]*$", text[4:])
+    if not end:
+        raise ValueError("unclosed navigation frontmatter")
+    header = text[4:4 + end.start()]
+    pattern = r"(?m)^(created|updated):[ \t]*[\"']?(\d{4}-\d{2}-\d{2})[\"']?[ \t]*\n"
+    values = dict(re.findall(pattern, header))
+    return values, "---\n" + re.sub(pattern, "", header) + text[4 + end.start():]
+
+
+def write_dated_navigation(path, text):
+    previous = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    old_dates, old_content = navigation_dates(previous)
+    _, content = navigation_dates(text)
+    today = datetime.now().date().isoformat()
+    prior_day = datetime.fromtimestamp(path.stat().st_mtime).date().isoformat() if previous else today
+    created = old_dates.get("created", prior_day)
+    updated = old_dates.get("updated", prior_day) if content == old_content else today
+    dates = f"created: {created}\nupdated: {max(created, updated)}\n"
+    if content.startswith("---\n"):
+        rendered = "---\n" + dates + content[4:]
+    else:
+        rendered = "---\n" + dates + "---\n" + content
+    atomic_write(path, rendered.encode(errors="backslashreplace"))
+
+
 def write_catalog(catalog, previous, files, lines):
     counts = Counter(Path(os.fsdecode(path)).suffix.lower().lstrip(".") for path in files)
     no_extension = counts.pop("", 0)
     header = ["---", f"indexed_file_count: {len(files)}", f"no_extension_count: {no_extension}"]
     for extension, count in sorted(counts.items()):
-        key = "." + extension if extension in {"updated_at", "indexed_file_count", "no_extension_count"} else extension
+        key = "." + extension if extension in {"created", "updated", "updated_at", "indexed_file_count", "no_extension_count"} else extension
         key = json.dumps(key, ensure_ascii=False)
         header.append(f"{key}: {count}")
     body = "\n".join(lines) + "\n"
@@ -63,10 +92,11 @@ def write_catalog(catalog, previous, files, lines):
     old_timestamp = re.search(r'^updated_at: "([^"\n]+)"$', previous, re.M)
     def render(timestamp):
         return prefix + json.dumps(timestamp) + "\n---\n\n" + body
-    if old_timestamp and previous == render(old_timestamp[1]):
+    if old_timestamp and navigation_dates(previous)[1] == render(old_timestamp[1]):
+        write_dated_navigation(catalog, render(old_timestamp[1]))
         return
     timestamp = datetime.now().astimezone().isoformat(timespec="microseconds")
-    atomic_write(catalog, render(timestamp).encode(errors="backslashreplace"))
+    write_dated_navigation(catalog, render(timestamp))
 
 
 def refresh(store, name, *, obsidian_sources=False):
@@ -107,5 +137,5 @@ def refresh(store, name, *, obsidian_sources=False):
                       revision=revision or None, indexed_file_count=len(files))
         header = "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in fields.items())
         body = f"---\n{header}\n---\n\n# {name}\n\n[ファイル一覧](FILES.md)\n"
-    atomic_write(overview, body.encode())
+    write_dated_navigation(overview, body)
     return [os.fsdecode(path) for path in files if not notes.get("../" + quote_from_bytes(path, safe="/"), "").strip()]

@@ -1,0 +1,13 @@
+{
+  "category": "reference",
+  "title": "記事のタイトル",
+  "question": "この記事が答える具体的な問い",
+  "body": "根拠と照合した答えと適用条件",
+  "tags": [],
+  "evidence": [
+    {
+      "source": "確認したファイル・設定・実行記録の場所",
+      "observation": "そこで直接確認した内容"
+    }
+  ]
+}

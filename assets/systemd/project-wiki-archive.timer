@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Project Wikis for archival every day
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

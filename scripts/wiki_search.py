@@ -31,12 +31,12 @@ class FileLimit(ScopeError):
     pass
 
 
-def workspace():
+def workspace(vault=None):
     current = checked(Path.cwd())
     checkout = git(current, "rev-parse", "--show-toplevel")
     candidates = {Path(checkout): "project-wiki"} if checkout else {}
     registered = {}
-    for record in read_registry(checked(default_hub())).values():
+    for record in read_registry(checked(default_hub() if vault is None else vault)).values():
         root = Path(record["root"])
         if current.is_relative_to(root):
             if root in registered:
@@ -338,8 +338,12 @@ def main(argv=None):
     if WINDOWS:
         sys.stdout.reconfigure(encoding="utf-8")
     args, verb, terms, scope = parse(argv)
+    return execute(args, verb, terms, scope)
+
+
+def execute(args, verb, terms, scope, vault=None):
     try:
-        root, store = workspace()
+        root, store = workspace(vault)
         search = Search(root, store)
         area = explicit(root, scope)
         if verb == "find":

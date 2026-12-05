@@ -1,0 +1,7 @@
+[Unit]
+Description=Archive completed or inactive Project Wikis
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B "%h/.codex/skills/project-wiki/scripts/wiki.py" archive auto --apply
+ExecStart=/usr/bin/python3 -B "%h/.codex/skills/project-wiki/scripts/wiki.py" lint

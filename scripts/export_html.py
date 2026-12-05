@@ -248,6 +248,20 @@ def save(payload, output, store, name, now):
         temp.unlink(missing_ok=True)
 
 
+def export(vault, topic_name, article_ids, output):
+    name, topic = storage.resolve_topic(vault, topic_name)
+    with storage.locked_topic(topic):
+        docs = load_docs(topic, article_ids)
+    if not docs:
+        raise ValueError("topic has no compiled articles")
+    try:
+        zone = ZoneInfo("Asia/Tokyo")
+    except ZoneInfoNotFoundError:
+        zone = timezone(timedelta(hours=9), "JST")
+    now = datetime.now(zone)
+    return save(generate(name, docs, now), output, topic, name, now)
+
+
 def main():
     if storage.WINDOWS:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -260,17 +274,7 @@ def main():
     a = p.parse_args()
     os.umask(0o077)
     vault = storage.checked(a.vault.expanduser())
-    name, topic = storage.resolve_topic(vault, a.topic)
-    with storage.locked_topic(topic):
-        docs = load_docs(topic, a.article)
-    if not docs:
-        raise ValueError("topic has no compiled articles")
-    try:
-        zone = ZoneInfo("Asia/Tokyo")
-    except ZoneInfoNotFoundError:
-        zone = timezone(timedelta(hours=9), "JST")
-    now = datetime.now(zone)
-    print(save(generate(name, docs, now), a.output, topic, name, now))
+    print(export(vault, a.topic, a.article, a.output))
 
 
 if __name__ == "__main__":
