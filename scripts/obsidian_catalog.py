@@ -3,7 +3,7 @@ import os
 import re
 from collections import Counter
 from pathlib import PurePosixPath
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, unquote_to_bytes
 
 
 NAMESPACE = "../_project-files/"
@@ -98,13 +98,27 @@ def catalog_source_links(text):
                 continue
 
 
+GROUP_NOTE = "共通説明（以下のファイル）"
+FILE_NAME = "{ファイル名}"
+
+
 def descriptions(text):
     result = {}
+    shared = ""
     for line in text.splitlines():
+        if line.startswith(GROUP_NOTE + " — "):
+            shared = line[len(GROUP_NOTE):]
+            continue
         row = source_row(line)
         if row:
             _, target, _, suffix = row
-            result[target] = line[suffix:]
+            note = line[suffix:]
+            if shared and not note:
+                name = os.fsdecode(unquote_to_bytes(target.rsplit("/", 1)[-1]))
+                note = shared.replace(FILE_NAME, name)
+            result[target] = note
+        else:
+            shared = ""
     return result
 
 

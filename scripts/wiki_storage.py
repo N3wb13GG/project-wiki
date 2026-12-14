@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 if os.name == "nt":
     import _winapi
@@ -189,24 +189,52 @@ def repo_identity(root):
     return hashlib.sha256(token.encode("utf-8", errors="surrogateescape")).hexdigest() if token else ""
 
 
+class UnregisteredProject(ValueError):
+    pass
+
+
+def match_project(registry, cwd):
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    # A nested independent Git repository must not inherit its parent's Wiki.
+    local = [(len(Path(r["root"]).parts), name) for name, r in registry.items()
+             if cwd.is_relative_to(r["root"]) and (not top or Path(r["root"]).is_relative_to(top))]
+    if local:
+        return max(local)[1]
+    if not top:
+        return None
+    identity = repo_identity(cwd)
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    origin = git(cwd, "remote", "get-url", "origin")
+    if origin.startswith("file://"):
+        local_url = urlsplit(origin)
+        origin = unquote(local_url.path) if local_url.netloc in ("", "localhost") else ""
+    source = Path(top) / origin if origin else None
+    source_common = ""
+    if source and source.is_dir():
+        source_common = git(source, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    matches = []
+    for name, record in registry.items():
+        root = Path(record["root"])
+        registered_common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir") if root.is_dir() else ""
+        if ((identity and identity == record.get("identity"))
+                or (registered_common and registered_common in (common, source_common))
+                or (registered_common and identity and identity == repo_identity(root))):
+            matches.append(name)
+    if len(matches) > 1:
+        raise ValueError("multiple registered projects match this checkout: " + ", ".join(matches))
+    return matches[0] if matches else None
+
+
 def resolve_topic(hub, name=None, cwd=None):
     hub = checked(hub)
     cwd = Path(cwd or Path.cwd()).resolve()
     registry = read_registry(hub)
     shared = shared_topics(hub)
     if not name:
-        locations = [(len(Path(record["root"]).parts), key) for key, record in registry.items()
-                     if cwd.is_relative_to(record["root"])]
-        locations += [(len(p.parts), key) for key, p in shared.items() if cwd.is_relative_to(p)]
-        if locations:
-            name = max(locations)[1]
-        else:
-            identity = repo_identity(cwd)
-            matches = [key for key, entry in registry.items()
-                       if identity and identity == entry.get("identity")]
-            if len(matches) != 1:
-                raise ValueError("current directory does not identify one registered project; specify its topic")
-            name = matches[0]
+        locations = [(len(p.parts), key) for key, p in shared.items() if cwd.is_relative_to(p)]
+        name = max(locations)[1] if locations else match_project(registry, cwd)
+        if name is None:
+            raise UnregisteredProject("current directory does not identify a registered project; specify its topic")
     slug(name)
     if name in registry:
         target = registered_store(registry[name])

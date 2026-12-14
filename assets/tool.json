@@ -1,0 +1,15 @@
+{
+  "category": "tool",
+  "title": "ツール名と用途",
+  "question": "この操作をどの環境でどう実行するか",
+  "body": "前提条件、操作方法、成功の判定方法",
+  "tags": [],
+  "status": "pending",
+  "uses": [],
+  "evidence": [
+    {
+      "source": "設定ファイルまたは実行記録の場所",
+      "observation": "そこで確認した事実と未確認の条件"
+    }
+  ]
+}

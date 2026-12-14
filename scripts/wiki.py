@@ -15,6 +15,7 @@ from urllib.request import url2pathname
 from urllib.parse import quote, unquote, urlsplit
 import project_inventory
 import wiki_archive
+import wiki_insights as insights
 import wiki_retract
 import wiki_storage as storage
 from wiki_storage import atomic_write, slug
@@ -481,15 +482,14 @@ def vault_index(vault):
     atomic_write(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
 
 
-def put(topic, args):
+def put(topic, args, supplied=None):
     path = article_path(topic, args.id)
     header = ""
     previous = {}
     if path.exists():
         previous, header = read_article(topic, path)
     expected = previous.get("hash")
-    data = sys.stdin.buffer.read() if args.input == "-" else Path(args.input).read_bytes()
-    doc = normalize(wiki_retract.redact_input(json.loads(data.decode("utf-8-sig"))), previous.get("tags"))
+    doc = normalize(supplied if supplied is not None else insights.payload(args), previous.get("tags"))
     if not previous and path.parent.name != doc["category"]:
         raise ValueError("new article ID must match its category")
     doc["history"] = list(previous.get("history", []))
@@ -533,7 +533,7 @@ def put(topic, args):
     return {"id": args.id, "hash": new_hash, "lint": "passed"}
 
 
-def matching_tools(topic, query, limit):
+def matching_tools(topic, query, limit, *, with_article=False):
     phrase = query.strip().casefold()
     words = set(phrase.split())
     full_matches = []
@@ -549,12 +549,15 @@ def matching_tools(topic, query, limit):
             row = {"id": doc["id"], "title": doc["title"], **use}
             if all(word in searchable for word in words):
                 priority = (phrase not in (purpose, title), -hits)
-                full_matches.append((priority, row))
+                full_matches.append((priority, row, doc))
             elif hits:
-                partial_matches.append((-hits, row))
+                partial_matches.append((-hits, row, doc))
     matches = full_matches or partial_matches
     matches.sort(key=lambda item: (item[0], item[1]["id"], item[1]["purpose"]))
-    return {"matches": [row for _, row in matches[:limit]], "total": len(matches)}
+    result = {"matches": [row for _, row, _ in matches[:limit]], "total": len(matches)}
+    if with_article and len(matches) == 1:
+        result["article"] = matches[0][2]
+    return result
 
 
 def cli():
@@ -596,11 +599,14 @@ def cli():
         if verb == "find":
             search.add_argument("-r", action="store_true", help="search recursively")
             search.add_argument("-i", action="store_true", help="ignore case")
+    ensure = sub.add_parser("ensure", help="reuse or initialize the development project Wiki")
+    ensure.add_argument("--project-root", type=Path, help="explicit development root for a non-Git project")
     where = sub.add_parser("where", help="show the resolved wiki registration and paths")
     where.add_argument("topic", nargs="?")
     tools = sub.add_parser("tools", help="look up verified tool uses by purpose")
     tools.add_argument("query")
     tools.add_argument("--topic")
+    tools.add_argument("--with-article", action="store_true", help="include the article for a single matching use")
     tools.add_argument("--limit", type=int, default=5)
     export = sub.add_parser("export-html", help="export wiki articles to a single HTML file")
     export.add_argument("topic", nargs="?", help="registered topic; defaults to the working project")
@@ -616,9 +622,15 @@ def cli():
     retract = sub.add_parser("retract")
     retract.add_argument("topic", nargs="?")
     retract.add_argument("--apply", action="store_true")
+    existing_commands = set(sub.choices)
+    insights.register(sub)
     args = parser.parse_args()
     os.umask(0o077)
     vault = storage.checked(args.vault.expanduser())
+    if args.cmd not in existing_commands:
+        result = insights.run(sys.modules[__name__], vault, args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if args.cmd in ("find", "refs", "trace"):
         import wiki_search
         if args.limit < 1 or not args.subject or bool(args.scope_marker) != bool(args.scope):
@@ -633,13 +645,15 @@ def cli():
         name, topic = storage.resolve_topic(vault, args.topic)
         record = storage.read_registry(vault).get(name)
         result = {"topic": name, "project_root": record["root"] if record else None,
-                  "wiki": str(topic)}
+                  "wiki": str(topic), "cwd": str(Path.cwd()), "archived": name in archived_topics(vault)}
         if args.cmd == "tools":
             if not args.query.strip() or args.limit < 1:
                 parser.error("tools needs a nonempty query and a positive limit")
-            result.update(matching_tools(topic, args.query, args.limit))
-        else:
-            result.update(cwd=str(Path.cwd()), archived=name in archived_topics(vault))
+            result.update(matching_tools(topic, args.query, args.limit, with_article=args.with_article))
+            root = insights.checkout(vault, name)
+            for row in result["matches"]:
+                doc = read_article(topic, article_path(topic, row["id"]))[0]
+                row["freshness"] = insights.freshness(vault, name, topic, doc, root)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if args.cmd == "export-html":
@@ -730,9 +744,10 @@ def cli():
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return bool(result["lint_findings"] or result["unavailable"])
     if args.cmd in ("list", "get"):
-        _, topic = storage.resolve_topic(vault, args.topic)
+        name, topic = storage.resolve_topic(vault, args.topic)
         if args.cmd == "get":
             result, _ = read_article(topic, article_path(topic, args.id))
+            result["freshness"] = insights.freshness(vault, name, topic, result, insights.checkout(vault, name))
         else:
             docs = list(articles(topic))
             if args.oldest_first:
@@ -743,8 +758,31 @@ def cli():
         return 0
     obsidian_sources = (vault / ".obsidian-source-links").is_file()
     vault.mkdir(mode=0o700, exist_ok=True, parents=True)
-    if args.cmd == "init":
+    if args.cmd in ("init", "ensure"):
         with storage.lock_file(vault / ".registry.lock"):
+            if args.cmd == "ensure":
+                cwd = (args.project_root or Path.cwd()).resolve()
+                if not cwd.is_dir() or cwd.is_relative_to(vault):
+                    parser.error("choose an existing development directory outside the Wiki hub")
+                try:
+                    name, topic = storage.resolve_topic(vault, cwd=cwd)
+                except storage.UnregisteredProject:
+                    pass
+                else:
+                    print(json.dumps({"topic": name, "wiki": str(topic), "created": False}, ensure_ascii=False))
+                    return 0
+                top = storage.git(cwd, "rev-parse", "--show-toplevel")
+                if not top and args.project_root is None:
+                    parser.error("non-Git project: specify its development root with --project-root")
+                args.project_root = Path(top) if top else cwd
+                base = re.sub(r"[^\w.-]+", "-", args.project_root.name).strip(".-") or "project"
+                args.topic = base
+                used = {n.casefold() for n in storage.read_registry(vault).keys() | storage.shared_topics(vault).keys()}
+                suffix = 2
+                while args.topic.casefold() in used | storage.HUB_NAMES or os.path.lexists(vault / args.topic):
+                    args.topic = f"{base}-{suffix}"
+                    suffix += 1
+                args.shared = False
             topic = storage.bind_topic(vault, args.topic, args.project_root, args.shared)
             storage.init_obsidian(vault)
             with storage.locked_topic(topic):
@@ -756,6 +794,8 @@ def cli():
                 storage.ensure_project_link(vault, args.topic, topic)
             vault_index(vault)
         result = {"topic": args.topic, "wiki": str(topic)}
+        if args.cmd == "ensure":
+            result["created"] = True
         if not args.shared:
             result["files_to_describe"] = review
     elif args.cmd == "index" and not args.topic:
@@ -775,6 +815,9 @@ def cli():
         with storage.locked_topic(topic):
             project = name in storage.read_registry(vault)
             result = put(topic, args) if args.cmd == "put" else {"topic": name, "wiki": str(topic)}
+            if args.cmd == "put":
+                doc = read_article(topic, article_path(topic, args.id))[0]
+                insights.snapshot(vault, name, topic, doc, insights.checkout(vault, name))
             indexes(topic, name, project, obsidian_sources=obsidian_sources)
         # Registration alone changes global navigation. Ordinary puts only write local files.
         if args.cmd == "index":

@@ -5,11 +5,12 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from datetime import datetime
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import quote_from_bytes
 
 from file_details import details
-from obsidian_catalog import add_source_links, descriptions
+from obsidian_catalog import FILE_NAME, GROUP_NOTE, add_source_links, descriptions
 from wiki_storage import WINDOWS, atomic_write, checked, git
 
 
@@ -99,6 +100,41 @@ def write_catalog(catalog, previous, files, lines):
     write_dated_navigation(catalog, render(timestamp))
 
 
+def refresh_catalog(root, catalog, name, files, obsidian_sources):
+    previous = catalog.read_text(encoding="utf-8-sig") if catalog.exists() else ""
+    notes = descriptions(previous)
+    rows = []
+    for raw in files:
+        path = Path(os.fsdecode(raw))
+        target = "../" + quote_from_bytes(raw, safe="/")
+        note = notes.get(target, "")
+        # Only group descriptions that can be expanded losslessly.
+        template = note.replace(path.name, FILE_NAME) if note.startswith(" — ") and FILE_NAME not in note else None
+        rows.append((path, target, note, template))
+    missing = [raw for raw, row in zip(files, rows) if not row[2].strip()]
+    evidence = details(root, files) if missing else {}
+    lines = ["# ファイル一覧", "", *directory_tree(files)]
+    for parent, directory in groupby(rows, key=lambda row: row[0].parent):
+        lines.extend(["", "## " + json.dumps(parent.as_posix(), ensure_ascii=False)[1:-1], ""])
+        for template, group in groupby(directory, key=lambda row: row[3]):
+            members = list(group)
+            shared = template is not None and len(members) > 1
+            if shared:
+                lines.append(GROUP_NOTE + template)
+            for path, target, note, _ in members:
+                label = json.dumps(path.name, ensure_ascii=False)[1:-1]
+                label = re.sub(r"([\\\[\]*_`<>])", r"\\\1", label)
+                lines.append(f"- [{label}]({target})" + ("" if shared else note))
+                if not note.strip():
+                    lines.extend("  - " + item for item in evidence[path])
+            if shared:
+                lines.append("")
+    if obsidian_sources:
+        lines = add_source_links("\n".join(lines) + "\n", name).splitlines()
+    write_catalog(catalog, previous, files, lines)
+    return [os.fsdecode(path) for path in missing]
+
+
 def refresh(store, name, *, obsidian_sources=False):
     root = store.parent
     ignore = checked(store / ".gitignore")
@@ -106,27 +142,7 @@ def refresh(store, name, *, obsidian_sources=False):
     if b"/.article-writer.lock" not in existing.splitlines():
         atomic_write(ignore, existing.rstrip(b"\n") + (b"\n" if existing else b"") + b"/.article-writer.lock\n")
     files = paths(root, store)
-    evidence = details(root, files)
-    catalog = checked(store / "FILES.md")
-    previous = catalog.read_text(encoding="utf-8-sig") if catalog.exists() else ""
-    notes = descriptions(previous)
-    lines = ["# ファイル一覧", "", "各パスの後に、確認した担当と調査場面を記す。行番号は生成時の作業ツリーを基準とする。定義と相対 import は抽出できた例を示す。"]
-    lines.extend(["", *directory_tree(files)])
-    last = None
-    for raw in files:
-        path = os.fsdecode(raw)
-        parent = Path(path).parent.as_posix()
-        if parent != last:
-            lines.extend(["", "## " + json.dumps(parent, ensure_ascii=False)[1:-1], ""])
-            last = parent
-        target = "../" + quote_from_bytes(raw, safe="/")
-        label = json.dumps(Path(path).name, ensure_ascii=False)[1:-1]
-        label = re.sub(r"([\\\[\]*_`<>])", r"\\\1", label)
-        lines.append(f"- [{label}]({target})" + notes.get(target, ""))
-        lines.extend("  - " + item for item in evidence[Path(path)])
-    if obsidian_sources:
-        lines = add_source_links("\n".join(lines) + "\n", name).splitlines()
-    write_catalog(catalog, previous, files, lines)
+    missing = refresh_catalog(root, checked(store / "FILES.md"), name, files, obsidian_sources)
     overview = checked(store / "OVERVIEW.md")
     if overview.exists():
         body = overview.read_text(encoding="utf-8-sig")
@@ -138,4 +154,4 @@ def refresh(store, name, *, obsidian_sources=False):
         header = "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in fields.items())
         body = f"---\n{header}\n---\n\n# {name}\n\n[ファイル一覧](FILES.md)\n"
     write_dated_navigation(overview, body)
-    return [os.fsdecode(path) for path in files if not notes.get("../" + quote_from_bytes(path, safe="/"), "").strip()]
+    return missing

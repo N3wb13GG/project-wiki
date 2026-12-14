@@ -11,3 +11,5 @@ function wiki { py -3 -B (Join-Path $skillDir "scripts/wiki.py") @args }
 ```
 
 引数は `wiki <コマンド> --help` で確認する。
+
+[関連検索・鮮度・担当・引き継ぎ・保守・効果測定](insights.md)

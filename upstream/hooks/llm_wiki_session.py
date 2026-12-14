@@ -1162,8 +1162,26 @@ def run_hook(args: argparse.Namespace) -> int:
 
     event_name = str(event.get("hook_event_name") or "")
     rehydrate_cfg = config.get("rehydrate") if isinstance(config.get("rehydrate"), dict) else {}
-    if event_name == "SessionStart" and rehydrate_cfg.get("session_start"):
-        hook_output(event_name, build_rehydrate_context(root, cwd=event.get("cwd"), limit=3))
+    resume = ""
+    starting = event_name == "SessionStart" and rehydrate_cfg.get("session_start")
+    stopping = event_name == "Stop" and config.get("auto_capture", {}).get("stop")
+    if (starting or stopping) and event.get("cwd"):
+        scripts = Path(__file__).resolve().parents[2] / "scripts"
+        if (scripts / "wiki_insights.py").is_file():
+            sys.path.insert(0, str(scripts))
+            previous_bytecode = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                import wiki_insights
+                resume = wiki_insights.session(root.parent, event["cwd"], event_name)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                print("Wiki の作業記録を照合できませんでした。", file=sys.stderr)
+            finally:
+                sys.path.pop(0)
+                sys.dont_write_bytecode = previous_bytecode
+    if starting:
+        context = build_rehydrate_context(root, cwd=event.get("cwd"), limit=3)
+        hook_output(event_name, "\n".join(filter(None, (context, resume))))
     elif event_name == "UserPromptSubmit" and rehydrate_cfg.get("user_prompt"):
         hook_output(event_name, build_rehydrate_context(root, cwd=event.get("cwd"), limit=3))
     return 0
