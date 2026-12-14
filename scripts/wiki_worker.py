@@ -16,13 +16,15 @@ LIMIT = 2 * 1024 * 1024
 
 
 def request(texts):
-    if os.name != "posix":
-        raise OSError("Unix ソケットを使用できません")
     payload = json.dumps(texts, ensure_ascii=False).encode()
     if len(payload) > LIMIT:
         raise ValueError("バッチの上限を超えました")
     folder = storage.checked(DIRECTORY)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "nt":
+        import wiki_pipe
+
+        return wiki_pipe.request(folder, payload, len(texts) * 384 * 4, IDLE_SECONDS)
     info = folder.stat()
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise OSError("専用ディレクトリの権限を確認してください")
