@@ -14,7 +14,7 @@ from urllib.parse import unquote
 
 import wiki_archive
 import wiki_storage as storage
-from wiki_retract import redact_input
+from wiki_retract import CREDENTIAL, redact_input
 
 
 def key(value):
@@ -38,18 +38,8 @@ def checkout(vault, name, cwd=None):
     registry = storage.read_registry(vault)
     if name not in registry:
         return None
-    root = Path(registry[name]["root"])
-    cwd = cwd or Path.cwd()
-    if storage.match_project(registry, cwd) == name:
-        if cwd.is_relative_to(root) and storage.git(
-            cwd, "rev-parse", "--show-toplevel"
-        ) == storage.git(root, "rev-parse", "--show-toplevel"):
-            return root
-        top = storage.git(cwd, "rev-parse", "--show-toplevel")
-        origin = storage.git(root, "rev-parse", "--show-toplevel")
-        if top and origin:
-            return Path(top) / root.relative_to(origin)
-    return root
+    matched, root = storage.project_location(registry, cwd or Path.cwd())
+    return root if matched == name else Path(registry[name]["root"])
 
 
 def paths(doc):
@@ -95,21 +85,34 @@ def snapshot(vault, name, topic, doc, root, extra=None, *, observed=False):
         extra is None and previous.get("article") == doc["hash"]
     ):
         return previous
+    verifying = extra is not None
     if not extra:
         extra = previous.get("extra", [])
     files = sorted(set(paths(doc)) | set(extra))
+    evidence_hash = key(json.dumps(doc["evidence"], ensure_ascii=False, sort_keys=True))
+    # 表題や本文の変更だけでは、確認日時や根拠ファイルの比較基準を更新しない。
+    if (
+        previous
+        and not verifying
+        and previous.get("evidence_hash", evidence_hash) == evidence_hash
+        and sorted(previous["files"]) == files
+    ):
+        previous.update(article=doc["hash"], evidence_hash=evidence_hash)
+        save(record_file, previous)
+        return previous
     hashes = {p: fingerprint(topic, root, p) for p in files}
-    if any(not hashes.get(p) for p in extra if p not in previous.get("extra", [])):
+    if verifying and any(not hashes[p] for p in extra):
         raise ValueError("確認対象はルート内の読める相対ファイルに限定してください")
     record = {
         "observed_only": observed,
         "extra": extra,
+        "evidence_hash": evidence_hash,
         "article": doc["hash"],
         "files": hashes,
         "checked": now(),
         "commit": storage.git(root, "rev-parse", "--verify", "HEAD") if root else "",
     }
-    save(state_dir(vault, name) / "sources" / (key(doc["id"]) + ".json"), record)
+    save(record_file, record)
     return record
 
 
@@ -385,10 +388,33 @@ def stats(vault, name, args):
     return m
 
 
-def audit(api, vault, name, topic):
-    docs = {d["id"]: d for d in api.articles(topic)}
+def article_links(tokens):
+    for token in tokens:
+        if token["type"] == "link":
+            yield token["attrs"]["url"], False
+        elif token["type"] == "obsidian_link":
+            yield token["attrs"]["target"], True
+        elif "children" in token:
+            yield from article_links(token["children"])
+
+
+def source_checks(vault, name, topic, docs):
     root = checkout(vault, name)
-    checks = {i: freshness(vault, name, topic, d, root) for i, d in docs.items()}
+    checks = {d["id"]: freshness(vault, name, topic, d, root) for d in docs}
+    counts = Counter(v["status"] for v in checks.values())
+    rate = counts["changed"] / len(checks) if checks else None
+    return checks, counts, rate
+
+
+def audit(api, vault, name, topic):
+    import export_html
+
+    docs = {d["id"]: d for d in api.articles(topic)}
+    checks, counts, rate = source_checks(vault, name, topic, docs.values())
+    targets = export_html.Targets(docs.values(), name)
+    parse = export_html.mistune.create_markdown(
+        renderer="ast", plugins=[export_html.obsidian_links, "table"]
+    )
     inbound = Counter()
     broken, large, conflicts, similar = [], [], [], []
     claims = defaultdict(dict)
@@ -413,22 +439,22 @@ def audit(api, vault, name, topic):
                     "sections": re.findall(r"^## (.+)$", d["body"], re.MULTILINE)[:30],
                 }
             )
-        for raw in re.findall(r"\]\(([^)]+\.md)(?:#[^)]*)?\)", d["body"]):
-            if "://" in raw:
+        for raw, is_wiki in article_links(parse(d["body"])):
+            filename = unquote(raw.partition("#")[0].partition("?")[0])
+            if "://" in raw or not (is_wiki or filename.endswith(".md")):
+                continue
+            page = targets.resolve_page(ident, filename, is_wiki)
+            if page:
+                if page != ident:
+                    inbound[page] += 1
+                continue
+            if is_wiki:
                 continue
             target = posixpath.normpath(
-                posixpath.join(posixpath.dirname(ident), unquote(raw[:-3]))
+                posixpath.join(posixpath.dirname(ident), filename[:-3])
             )
-            if target in docs:
-                if target != ident:
-                    inbound[target] += 1
-            elif target.startswith("wiki/") and not (topic / (target + ".md")).exists():
+            if target.startswith("wiki/") and not (topic / (target + ".md")).exists():
                 broken.append([ident, target])
-        for link in re.findall(r"\[\[([^\]|#]+)", d["body"]):
-            target = link.removesuffix(".md")
-            for other in docs:
-                if ident != other and (other == target or other.endswith("/" + target)):
-                    inbound[other] += 1
     for k, values in claims.items():
         if len(set(values.values())) > 1:
             conflicts.append({"field": k, "articles": sorted(values)})
@@ -444,10 +470,9 @@ def audit(api, vault, name, topic):
         and docs[i]["updated"]
         and (date.today() - date.fromisoformat(docs[i]["updated"])).days >= 90
     ]
-    counts = Counter(v["status"] for v in checks.values())
     return {
         "counts": counts,
-        "changed_rate": counts["changed"] / len(docs) if docs else None,
+        "changed_rate": rate,
         "review": {i: v for i, v in checks.items() if v["status"] != "unchanged"},
         "duplicates": similar,
         "conflicts": conflicts,
@@ -460,8 +485,10 @@ def audit(api, vault, name, topic):
 
 def team(folder, args):
     case = storage.slug(args.case)
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / ("team-" + key(case) + ".json")
+    if args.release is None and args.agent is None:
+        return redact_input({"case": case, "members": read(path)})
+    folder.mkdir(parents=True, exist_ok=True)
     with storage.lock_file(folder / "team.lock"):
         members = read(path)
         if args.release:
@@ -533,10 +560,9 @@ def handoff(vault, name, root, notes=None, automatic=False):
 def session(vault, cwd, event):
     root = Path(cwd).resolve()
     registry = storage.read_registry(vault)
-    name = storage.match_project(registry, root)
+    name, project = storage.project_location(registry, root)
     if not name or name in wiki_archive.load(vault)["archived"]:
         return ""
-    project = checkout(vault, name, root)
     if not root.is_relative_to(project):
         return ""
     if event == "Stop":
@@ -621,8 +647,8 @@ def run(api, vault, args):
         return context(api, vault, name, topic, args)
     if cmd == "metrics":
         result = stats(vault, name, args)
-        detail = audit(api, vault, name, topic)
-        result.update(freshness=detail["counts"], changed_rate=detail["changed_rate"])
+        _, counts, rate = source_checks(vault, name, topic, api.articles(topic))
+        result.update(freshness=counts, changed_rate=rate)
         return result
     if cmd == "audit":
         if args.baseline:
@@ -701,6 +727,8 @@ def split_article(api, vault, name, topic, args):
             or doc["category"] == "tool"
         ):
             raise ValueError("現行ハッシュと管理対象の通常記事が必要です")
+        if CREDENTIAL.search(path.read_text(encoding="utf-8-sig")):
+            raise ValueError("分割前に wiki retract で認証情報を確認してください")
         parts = []
         fence = None
         intro = []
@@ -742,6 +770,8 @@ def split_article(api, vault, name, topic, args):
         original = path.read_bytes()
         if api.digest(original) != args.expect:
             raise ValueError("元記事が変更されています")
+        if backup.exists() and backup.read_bytes() != original:
+            raise ValueError("分割前の履歴と元記事が一致しません")
         storage.atomic_write(backup, original)
         from argparse import Namespace
 

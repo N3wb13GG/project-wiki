@@ -58,20 +58,20 @@ class Targets:
             for name in [doc["title"], doc["id"].split("/")[-1], *doc.get("aliases", [])]:
                 self.names[label_key(name)].add(doc["id"])
 
+    def resolve_page(self, current, filename, is_wiki):
+        if not filename:
+            return current
+        path = filename.removesuffix(".md").removeprefix(f"topics/{self.topic}/")
+        relative = posixpath.normpath(posixpath.join(posixpath.dirname(current), path))
+        page = next((key for key in (path, relative) if key in self.docs), None)
+        if page is None and is_wiki:
+            candidates = self.names.get(label_key(path), set())
+            page = next(iter(candidates)) if len(candidates) == 1 else None
+        return page
+
     def locate(self, current, value, is_wiki):
         filename, _, heading = unquote(value).partition("#")
-        if not filename:
-            page = current
-        else:
-            path = filename.removesuffix(".md")
-            qualified = f"topics/{self.topic}/"
-            if path.startswith(qualified):
-                path = path[len(qualified):]
-            relative = posixpath.normpath(posixpath.join(posixpath.dirname(current), path))
-            page = next((key for key in (path, relative) if key in self.docs), None)
-            if page is None and is_wiki:
-                candidates = self.names.get(label_key(path), set())
-                page = next(iter(candidates)) if len(candidates) == 1 else None
+        page = self.resolve_page(current, filename, is_wiki)
         if not page:
             return None
         if not heading:

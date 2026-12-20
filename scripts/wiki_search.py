@@ -7,13 +7,22 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from obsidian_catalog import LINK, catalog_source_links
-from wiki_storage import WINDOWS, checked, default_hub, git, read_registry
+from project_inventory import scan_args
+from wiki_storage import (
+    WINDOWS,
+    checked,
+    default_hub,
+    git,
+    project_location,
+    read_registry,
+)
 
 INDEX_BYTES = 4 * 1024 * 1024
 FILE_BYTES = 256 * 1024
@@ -33,27 +42,21 @@ class FileLimit(ScopeError):
 
 def workspace(vault=None):
     current = checked(Path.cwd())
+    registry = read_registry(checked(default_hub() if vault is None else vault))
+    name, root = project_location(registry, current)
+    if name is not None:
+        return checked(root), registry[name].get("store", "wiki")
     checkout = git(current, "rev-parse", "--show-toplevel")
-    candidates = {Path(checkout): "project-wiki"} if checkout else {}
-    registered = {}
-    for record in read_registry(checked(default_hub() if vault is None else vault)).values():
-        root = Path(record["root"])
-        if current.is_relative_to(root):
-            if root in registered:
-                raise ScopeError("more than one registration names the same working location")
-            registered[root] = record.get("store", "wiki")
-    candidates.update(registered)
-    if not candidates:
+    if not checkout or not current.is_relative_to(checkout):
         raise ScopeError("current directory does not identify a project")
-    root = checked(max(candidates, key=lambda path: len(path.parts)))
-    if not root.is_dir() or not current.is_relative_to(root):
-        raise ScopeError("current directory is outside the detected project")
-    return root, candidates[root]
+    return checked(Path(checkout)), "project-wiki"
 
 
 def confined(root, path):
     normalized = Path(os.path.abspath(path))
-    if not normalized.is_relative_to(root):
+    if not normalized.is_relative_to(root) or any(
+        part.casefold() == ".git" for part in normalized.relative_to(root).parts
+    ):
         raise ScopeError("path is outside the project")
     canonical = checked(normalized)
     if not canonical.is_relative_to(root):
@@ -91,6 +94,36 @@ def read_text(path, maximum):
     return data.decode("utf-8-sig", errors="replace"), len(data)
 
 
+def uncatalogued(root, wiki_dir, area, recursive):
+    """未登録の checkout でも FILES.md の生成と同じ除外規則を適用する。"""
+    # サブディレクトリを rg に直接渡すとルート側の .gitignore が適用されない。
+    args = scan_args(wiki_dir)
+    if not recursive:
+        args.extend(["--max-depth", str(len(area.relative_to(root).parts) + 1)])
+    selected = []
+    size = 0
+    with subprocess.Popen(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        try:
+            tail = b""
+            for chunk in iter(lambda: proc.stdout.read(65536), b""):
+                paths = (tail + chunk).split(b"\0")
+                tail = paths.pop()
+                for raw in paths:
+                    path = root / os.fsdecode(raw)
+                    if not path.is_relative_to(area):
+                        continue
+                    size += len(raw) + 1
+                    if len(selected) >= MAX_PATHS or size > INDEX_BYTES:
+                        raise ScopeError("too many paths; narrow the search with in")
+                    selected.append(path)
+            if tail or proc.wait() not in (0, 1):
+                raise ScopeError("cannot enumerate project files")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+    yield from sorted(selected)
+
+
 def candidates(root, store, area, recursive):
     if area.is_file():
         yield area
@@ -111,6 +144,8 @@ def candidates(root, store, area, recursive):
                     if in_area and all(part.casefold() != ".git" for part in path.parts):
                         yield full
             return
+        yield from uncatalogued(root, wiki_dir, area, recursive)
+        return
 
     queue = deque([area])
     seen = 0
@@ -270,10 +305,13 @@ def python_imports(text, source):
     except (ValueError, SyntaxError):
         return
     for node in sorted(ast.walk(tree), key=lambda item: getattr(item, "lineno", 0)):
-        if isinstance(node, ast.ImportFrom) and node.level and node.module:
-            if len(source.parents) >= node.level:
-                base = source.parents[node.level - 1].joinpath(*node.module.split("."))
-                yield node.lineno, (base / "__init__.py", base.with_suffix(".py"))
+        if not isinstance(node, ast.ImportFrom) or not 0 < node.level <= len(source.parents):
+            continue
+        parent = source.parents[node.level - 1]
+        modules = [node.module] if node.module else [item.name for item in node.names if item.name != "*"]
+        for module in modules:
+            base = parent.joinpath(*module.split("."))
+            yield node.lineno, (base / "__init__.py", base.with_suffix(".py"))
 
 
 def parse(argv):
@@ -314,12 +352,13 @@ def relative_label(root, path):
 
 def report(results, root, args, verb, direction=None, complete=True):
     printed = set()
+    output = []
     for source, line, target in results:
         path = source if verb == "find" or direction == "to" else target
         if path in printed:
             continue
         if len(printed) == args.limit:
-            print("MORE")
+            output.append("MORE")
             break
         printed.add(path)
         result = relative_label(root, path)
@@ -327,7 +366,9 @@ def report(results, root, args, verb, direction=None, complete=True):
             result = f"{relative_label(root, source)}:{line}"
             if verb == "trace" or direction == "from":
                 result += " -> " + relative_label(root, target)
-        print(result)
+        output.append(result)
+    for line in output:
+        print(line)
     if not printed and complete:
         print("NONE")
     if not complete:

@@ -23,6 +23,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 UTC = dt.timezone.utc
 SCHEMA_VERSION = 1
@@ -36,11 +37,12 @@ SECRET_KEY_RE = re.compile(
 )
 SECRET_VALUE_RE = re.compile(
     r"(?i)(bearer\s+)[A-Za-z0-9._~+\-/=]{12,}|"
-    r"(sk-[A-Za-z0-9]{12,})|"
+    r"((?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{12,})|"
     r"([A-Za-z0-9_\-]{24,}\.[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{12,})"
 )
 CONTENT_KEY_RE = re.compile(
-    r"(?i)^(prompt|user_prompt|message|messages|content|transcript|tool_response|tool_output|response|result|stdout|stderr)$"
+    r"(?i)^(prompt|user_prompt|message|messages|last_assistant_message|content|transcript|"
+    r"tool_?input|tool_?response|tool_?output|arguments|command|response|result|stdout|stderr)$"
 )
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -619,6 +621,24 @@ def git_value(cwd: str | None, args: list[str]) -> str | None:
     return value or None
 
 
+def git_remote(cwd: str | None) -> str | None:
+    """認証情報やクエリを含むリモート URL を記録に持ち込まない。"""
+    value = git_value(cwd, ["config", "--get", "remote.origin.url"])
+    if not value or len(value.splitlines()) != 1:
+        return None
+    try:
+        if "://" in value:
+            parts = urlsplit(value)
+            host = parts.netloc.rsplit("@", 1)[-1]
+            value = urlunsplit((parts.scheme, host, parts.path, "", ""))
+        else:
+            value = value.split("?", 1)[0].split("#", 1)[0]
+            value = re.sub(r"^[^/]+@(?=[^/]+:)", "", value)
+    except ValueError:
+        return None
+    return redact_scalar(value)
+
+
 def normalize_event(args: argparse.Namespace, payload: dict[str, Any], root: Path) -> dict[str, Any]:
     now = utc_now()
     harness = safe_id(detect_harness(args, payload))
@@ -659,7 +679,7 @@ def normalize_event(args: argparse.Namespace, payload: dict[str, Any], root: Pat
     if getattr(args, "topic", None):
         event["topics"] = [args.topic]
     if getattr(args, "summary", None):
-        event["manual_summary"] = str(args.summary)
+        event["manual_summary"] = redact_scalar(args.summary)
     if transcript_path:
         event["transcript_path_hash"] = hashlib.sha256(str(transcript_path).encode("utf-8")).hexdigest()
     return event
@@ -693,7 +713,7 @@ def update_state(root: Path, event: dict[str, Any], config: dict[str, Any]) -> t
     state["model"] = event.get("model") or state.get("model")
     state["privacy"] = config.get("privacy", "redacted")
     state["raw_transcripts"] = bool(config.get("raw_transcripts", False))
-    state["git_remote"] = git_value(event.get("cwd"), ["config", "--get", "remote.origin.url"])
+    state["git_remote"] = git_remote(event.get("cwd"))
     state["git_branch"] = git_value(event.get("cwd"), ["branch", "--show-current"])
     state["event_count"] = int(state.get("event_count") or 0) + 1
     if is_tool_event(event):
@@ -790,7 +810,7 @@ def build_feedback_candidate(
         "harness": event.get("harness"),
         "native_session_id": event.get("native_session_id"),
         "cwd": event.get("cwd"),
-        "git_remote": git_value(event.get("cwd"), ["config", "--get", "remote.origin.url"]),
+        "git_remote": git_remote(event.get("cwd")),
         "git_branch": git_value(event.get("cwd"), ["branch", "--show-current"]),
         "hook_event_name": event_name,
         "turn_id": event.get("turn_id"),

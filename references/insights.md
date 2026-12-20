@@ -7,7 +7,7 @@
 | 項目 | 従来 | 追加した動作 |
 |---|---|---|
 | 担当の再利用 | 親が ID を保持 | team が案件と役ごとに ID を排他登録する |
-| 根拠 | 出典と観測を記事に記録 | put 時にファイルハッシュと Git の HEAD を保存し、get・tools・context・audit で照合する |
+| 根拠 | 出典と観測を記事に記録 | 初回の put・根拠の更新・verify 時にファイルハッシュと Git の HEAD を保存し、get・tools・context・audit で照合する |
 | 依頼別の情報 | find・refs・trace・tools で個別に調べる | context が上位記事の抜粋・パス・SQL のテーブル候補・注意・検証候補を返す |
 | 直接連携 | 親が担当を紹介 | 台帳をもとに実装・Wiki・tools の担当が質問と結果を直接共有する |
 | 失敗記録 | troubleshooting 分類 | failure が試行・原因・対処・再発防止と根拠を必須にする |
@@ -29,7 +29,7 @@
 
 根拠の source にはプロジェクト相対パスを使う。行番号、セミコロン区切りの複数パス、Wiki 内の raw/ を扱える。リンク、ルート外、16 MB 超のファイルは読み込まない。unchanged は追跡対象の内容一致、changed は変更・削除、unverified は未登録または照合不能を表す。外部サービスや記述の正しさは別途確認する。
 
-`wiki audit` の review を確認し、ソースと照合して正しかった記事だけ `wiki verify <記事ID> --expect <getのhash> --file src/module.py` で基準を更新する。`--file` は繰り返し指定できる。記述に変更があれば従来の put --expect を使う。旧記事には `wiki audit --baseline` で初回の比較用ハッシュだけを作成できる。既存の基準を上書きせず、observed_only の記事は未確認のまま変更を検知する。
+`wiki audit` の review を確認し、ソースと照合して正しかった記事だけ `wiki verify <記事ID> --expect <getのhash> --file src/module.py` で基準を更新する。追加の根拠は `--file` を繰り返して指定する。省略時は前回の追加分を引き継ぐ。追加ファイルが読めなければ以前の基準を保持して停止する。題名・本文だけの編集では比較基準を更新しない。記述に変更があれば従来の put --expect を使う。旧記事には `wiki audit --baseline` で初回の比較用ハッシュだけを作成できる。既存の基準を上書きせず、observed_only の記事は未確認のまま変更を検知する。
 
 `wiki failure wiki/troubleshooting/<名前> --input -` には title、question、attempt、cause、fix、prevention の各文字列と、既存の put と同じ evidence 配列を JSON で渡す。未確認の原因を事実として書かない。更新時は --expect を付ける。一般化できる根拠だけを共有側で扱う。
 
@@ -47,9 +47,9 @@
 
 ## 整理
 
-`wiki audit` は同じ題名・問い、同じキーに対する異なる設定値、記事間の被リンクがない記事、リンク切れ、8000文字超の記事、更新から90日以上経過して根拠が変わった孤立記事を候補として返す。自然言語の矛盾や動的な参照の判定は担当が行う。統合時は根拠を残して put で更新し、参照を直してから退避する。
+`wiki audit` は同じ題名・問い、同じキーに対する異なる設定値、記事間の被リンクがない記事、リンク切れ、8000文字超の記事、更新から90日以上経過して根拠が変わった孤立記事を候補として返す。記事間リンクはコード例を除外し、Obsidian の記事名や別名は一意に解決できる場合に被リンクとして数える。自然言語の矛盾や動的な参照の判定は担当が行う。統合時は根拠を残して put で更新し、参照を直してから退避する。
 
-`wiki split <記事ID> --expect <hash>` で分割案を確認し、`--apply` で通常記事を第2レベル見出しごとに分割する。元の場所には目次を残し、元ファイルは raw/article-history に保存する。分割後は根拠の対応と見出しリンクを再確認する。`wiki shelve <記事ID> --expect <hash>` は raw/shelved に移動し、`wiki unshelve <記事ID> --expect <同じhash>` で復元する。既存の同名記事を上書きしない。
+`wiki split <記事ID> --expect <hash>` で分割案を確認し、`--apply` で通常記事を第2レベル見出しごとに分割する。元の場所には目次を残し、元ファイルは raw/article-history に保存する。元記事に検出可能な認証情報がある場合と同名の履歴が異なる場合は、分割を停止する。分割後は根拠の対応と見出しリンクを再確認する。`wiki shelve <記事ID> --expect <hash>` は raw/shelved に移動し、`wiki unshelve <記事ID> --expect <同じhash>` で復元する。既存の同名記事を上書きしない。
 
 ## MiniLM の起動と終了
 

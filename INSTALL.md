@@ -2,11 +2,17 @@
 
 Codex と Claude Code からプロジェクトごとの Markdown Wiki を読み書きするスキルです。Windows と Linux で、それぞれのローカルプロジェクトに `project-wiki/` を作れます。各環境の `~/.project-wiki/INDEX.md` は、その環境のプロジェクトと共有トピックの入口です。
 
-## 親エージェントからWiki役を使う
+## 親エージェントが担当を選ぶ手順
 
 導入先で親が読む指示ファイル（Codex の `AGENTS.md`、Claude Code の `CLAUDE.md`）には次の運用を記す。
 
-> 登録済みプロジェクトでファイル・実装・設定・根拠を探すときは、依頼に Wiki の指定がなくても必ず `project-wiki` スキルに従う。短い探索でも対象と問いを確定して Wiki役に依頼し、Wiki役を利用できない場合のみ親が同じ手順で調べる。同一プロジェクトの関連作業には役ごとに既存の担当を再利用する。
+> 登録済みプロジェクトでは、依頼に Wiki の指定がなくても `project-wiki` スキルに従う。実装箇所・設定・根拠の調査だけなら短い探索でも Wiki役のみ、既知の手順でテストなどを実行するだけなら tools役のみを使う。定例の成否だけでは Wiki役に回さない。
+>
+> 再検証して知識を残す場合は tools役の結果を Wiki役に渡す。事前調査が必要なら先に Wiki役に依頼し、結果の記録には同じ Wiki役を再利用する。観測事実と未確認点を分けて記録する。
+>
+> 同一案件では必要な役だけを各1人まで起動し、既存担当を再利用する。依存する作業は前段の報告を待ち、独立した作業だけ必要に応じて並列に進める。担当間で直接連絡しても権限は追加しない。
+>
+> 依頼者が明示したモデル・担当・実行環境で起動・実行できなければ対象の作業を停止し、原因と代替案を返す。承認を得るまで親の代行や別モデル・別担当・別環境への切り替えは行わない。指定がなく既定の担当を起動できない場合は親が同じ手順を引き取る。
 
 ## Windows 単体でインストールする
 
@@ -55,23 +61,28 @@ git --version
 rg --version
 ```
 
-ZIP のあるディレクトリで実行します。旧版からの更新時は既存のスキルを退避します。Python 標準ライブラリで展開するため、この手順は `unzip` や `bsdtar` の有無に関係なく使えます。
+ZIP のあるディレクトリで実行します。設置先がすでに存在する場合は既存ファイルを保護し、未更新を標準エラーに表示して終了コード 1 を返します。更新時は設置先と中の Wiki の有無を確認し、先に退避します。展開には Python 標準ライブラリを使います。
 
 ```bash
 (
 set -eu
 skills="${CODEX_HOME:-$HOME/.codex}/skills"
-preview="$(mktemp -d)"
+target="$skills/project-wiki"
+if test -e "$target" || test -L "$target"; then
+  printf '未更新。既存のスキルを確認してください。 %s\n' "$target" >&2
+  exit 1
+fi
+mkdir -p "$skills"
+preview="$(mktemp -d "$skills/.project-wiki.XXXXXXXX")"
 python3 -m zipfile -e project-wiki.zip "$preview"
 test -f "$preview/project-wiki/SKILL.md"
-mkdir -p "$skills"
-if test -e "$skills/project-wiki" || test -L "$skills/project-wiki"; then
-  printf '%s
-' "既存のスキルを退避してください。 $skills/project-wiki"
-else
-  mv -n -- "$preview/project-wiki" "$skills/"
-  test -f "$skills/project-wiki/SKILL.md"
+mv -nT -- "$preview/project-wiki" "$target"
+if test -e "$preview/project-wiki"; then
+  printf '未更新。展開中に設置先が作成されました。 %s\n' "$target" >&2
+  exit 1
 fi
+rmdir -- "$preview"
+test -f "$target/SKILL.md"
 )
 ```
 
@@ -79,7 +90,7 @@ fi
 
 ```bash
 skill="${CODEX_HOME:-$HOME/.codex}/skills/project-wiki"
-python3 -B "$skill/scripts/wiki.py" init my-project --project-root "$PWD"
+python3 -B "$skill/scripts/wiki.py" ensure
 python3 -B "$skill/scripts/wiki.py" list
 ```
 

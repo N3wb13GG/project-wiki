@@ -14,12 +14,15 @@ from obsidian_catalog import FILE_NAME, GROUP_NOTE, add_source_links, descriptio
 from wiki_storage import WINDOWS, atomic_write, checked, git
 
 
-def paths(root, store):
+def scan_args(store):
     exclude = "--iglob" if WINDOWS else "-g"
-    args = ["rg", "--files", "--null", "--path-separator", "/", "--hidden", "--no-config", "--no-ignore-dot",
+    return ["rg", "--files", "--null", "--path-separator", "/", "--hidden", "--no-config", "--no-ignore-dot",
             "--no-ignore-exclude", "--no-ignore-global", "--no-ignore-parent", "--no-require-git",
             exclude, "!.git", exclude, "!/" + store.name]
-    run = subprocess.run(args, cwd=root, stdout=subprocess.PIPE)
+
+
+def paths(root, store):
+    run = subprocess.run(scan_args(store), cwd=root, stdout=subprocess.PIPE, check=False)
     if run.returncode not in (0, 1):
         raise ValueError("project inventory scan failed")
     return sorted((p for p in run.stdout.split(b"\0") if p), key=lambda p: (p.rpartition(b"/")[0], p))

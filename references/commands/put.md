@@ -1,6 +1,6 @@
 # put
 
-新規記事は [put 用 JSON](../../assets/article.json) の値を実際の問いと根拠に置き換える。ツール記事の追加項目は「読み書きする」を参照する。既存記事は `get` の結果を基に更新する。
+新規記事は [put 用 JSON](../../assets/article.json) の値を実際の問いと根拠に置き換える。[ツール記事のひな型](../../assets/tool.json) は `status: pending` と空の `uses` で始める。検証済みの用途を1件以上登録したら `status: active` にする。既存記事は `get` の結果を基に更新する。
 
 ## 自動で残すものを決める
 
@@ -58,8 +58,8 @@
 
 `wiki put <登録名> <記事ID> --input <JSON>`。更新時は `--expect <取得したハッシュ>` を加える。
 
-新規 ID は例として `wiki/tool/file-search`。既存記事を更新するときは `get` の ID とハッシュを使い、取得した既存本文・根拠・用途を引き継いで差分を加える。競合時は再読して自分の変更点を最新の版に統合する。移行済み記事のタグが4個以上ある場合は既存値を維持できる。分類を見直すときに主題に合う3個までを選ぶ。
+新規 ID は例として `wiki/tool/file-search`。既存記事を更新するときは `get` の ID とハッシュを使い、取得した既存本文・根拠・用途を引き継いで差分を加える。指定したハッシュが古い場合は同じ本文でも競合する。競合時は再読して自分の変更点を最新の版に統合する。移行済み記事のタグが4個以上ある場合は既存値を維持できる。分類を見直すときに主題に合う3個までを選ぶ。
 
-`put` は UTF-8 の JSON ファイル、または `--input -` で標準入力を受け取る。`category`、`title`、`question`、Markdown の `body`、短い文字列の配列 `tags`、根拠の配列 `evidence` を渡す。それぞれの根拠には `source`（元の場所）と `observation`（そこで確認できたこと）を付ける。ツール記事はさらに `uses` に `purpose`、`when`、`environment`、`example` の組を入れる。`wiki index "$topic"` は目次を再生成する場合に使う。
+`put` は UTF-8 の JSON ファイル、または `--input -` で標準入力を受け取る。`category`、`title`、`question`、Markdown の `body`、短い文字列の配列 `tags`、根拠の配列 `evidence` を渡す。それぞれの根拠には `source`（元の場所）と `observation`（そこで確認できたこと）を付ける。ツール記事はさらに `uses` に `purpose`、`when`、`environment`、`example` の組を入れる。保存時は目次も再生成する。根拠を変えずに題名や本文を編集しても、変更の検知に使う比較基準は維持される。現行ファイルを再確認したら [verify](../insights.md#再検証と失敗記録) で基準を更新する。
 
 `put` は作成時に `created` と `updated` を設定し、変更を保存したときに `updated` を更新する。保存前に記事の形式を lint し、エラーがあれば保存を止める。`wiki lint <登録名>` は既存記事を読み取り専用で検査する。

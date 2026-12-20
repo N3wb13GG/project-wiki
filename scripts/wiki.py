@@ -7,19 +7,19 @@ import html
 import json
 import os
 import re
-import sys
 import subprocess
+import sys
 from datetime import date, datetime
 from pathlib import Path
-from urllib.request import url2pathname
 from urllib.parse import quote, unquote, urlsplit
+from urllib.request import url2pathname
+
 import project_inventory
 import wiki_archive
 import wiki_insights as insights
 import wiki_retract
 import wiki_storage as storage
 from wiki_storage import atomic_write, slug
-
 
 CATEGORIES = {
     "explain": "解説", "procedure": "手順", "decision": "判断",
@@ -93,6 +93,27 @@ def usage_table(rows):
     return "\n".join(lines)
 
 
+def tool_metadata(category, data):
+    uses = []
+    status = data.get("status", "active")
+    if status not in ("active", "pending") or (status == "pending" and category != "tool"):
+        raise ValueError("status must be active or, for unresolved tools, pending")
+    if category == "tool":
+        if not isinstance(data.get("uses"), list):
+            raise ValueError("tool uses must be a list")
+        if status == "active" and not data["uses"]:
+            raise ValueError("active tool articles need at least one use")
+        if status == "pending" and data["uses"]:
+            raise ValueError("pending tool articles cannot publish recommendations")
+        for use in data["uses"]:
+            if not isinstance(use, dict) or not all(key in use for key in USAGE_FIELDS[:3]):
+                raise ValueError("tool uses require purpose, when and example")
+            row = {key: one_line(use[key], key) for key in USAGE_FIELDS[:3]}
+            row["environment"] = one_line(use.get("environment", "未確認"), "environment")
+            uses.append(row)
+    return status, uses
+
+
 def normalize(data, existing_tags):
     category = one_line(data["category"], "category")
     if category not in CATEGORIES:
@@ -120,21 +141,7 @@ def normalize(data, existing_tags):
         note = {"source": source, "observation": observation.strip()}
         if note not in notes:
             notes.append(note)
-    uses = []
-    status = data.get("status", "active")
-    if status not in ("active", "pending") or (status == "pending" and category != "tool"):
-        raise ValueError("status must be active or, for unresolved tools, pending")
-    if category == "tool":
-        if not isinstance(data.get("uses"), list):
-            raise ValueError("tool uses must be a list")
-        if status == "active" and not data["uses"]:
-            raise ValueError("active tool articles need at least one use")
-        if status == "pending" and data["uses"]:
-            raise ValueError("pending tool articles cannot publish recommendations")
-        for use in data["uses"]:
-            row = {key: one_line(use[key], key) for key in USAGE_FIELDS[:3]}
-            row["environment"] = one_line(use.get("environment", "未確認"), "environment")
-            uses.append(row)
+    status, uses = tool_metadata(category, data)
     return {"category": category, "title": title,
             "question": one_line(data["question"], "question"),
             "tags": list(dict.fromkeys(one_line(tag, "tag") for tag in tags)),
@@ -288,6 +295,9 @@ def lint_article(text, path, topic):
             raise ValueError("tags must be a list")
         for tag in meta["tags"]:
             one_line(tag, "tag")
+        if category == "tool" or "wiki_status" in meta:
+            tool_metadata(category, {"status": meta.get("wiki_status", "active"),
+                                     "uses": meta.get("wiki_uses", [])})
         evidence = meta.get("wiki_evidence")
         if not isinstance(evidence, list) or not evidence:
             raise ValueError("wiki_evidence must contain a source and observation")
@@ -513,7 +523,7 @@ def put(topic, args, supplied=None):
         doc["updated"] = max(today, doc["updated"], doc["created"])
         result = build_article(doc, header, path, topic)
     new_hash = digest(result)
-    if new_hash != expected and args.expect != expected:
+    if args.expect != expected and (args.expect is not None or new_hash != expected):
         raise ValueError("article version conflict: get the current article and merge before retrying")
     lint_article(result.decode("utf-8"), path, topic)
     if new_hash == expected:
@@ -533,7 +543,7 @@ def put(topic, args, supplied=None):
     return {"id": args.id, "hash": new_hash, "lint": "passed"}
 
 
-def matching_tools(topic, query, limit, *, with_article=False):
+def matching_tools(topic, query, limit, *, with_article=False, freshness=None):
     phrase = query.strip().casefold()
     words = set(phrase.split())
     full_matches = []
@@ -555,6 +565,11 @@ def matching_tools(topic, query, limit, *, with_article=False):
     matches = full_matches or partial_matches
     matches.sort(key=lambda item: (item[0], item[1]["id"], item[1]["purpose"]))
     result = {"matches": [row for _, row, _ in matches[:limit]], "total": len(matches)}
+    if freshness:
+        for _, row, doc in matches[:limit]:
+            if "freshness" not in doc:
+                doc["freshness"] = freshness(doc)
+            row["freshness"] = doc["freshness"]
     if with_article and len(matches) == 1:
         result["article"] = matches[0][2]
     return result
@@ -649,11 +664,10 @@ def cli():
         if args.cmd == "tools":
             if not args.query.strip() or args.limit < 1:
                 parser.error("tools needs a nonempty query and a positive limit")
-            result.update(matching_tools(topic, args.query, args.limit, with_article=args.with_article))
             root = insights.checkout(vault, name)
-            for row in result["matches"]:
-                doc = read_article(topic, article_path(topic, row["id"]))[0]
-                row["freshness"] = insights.freshness(vault, name, topic, doc, root)
+            result.update(matching_tools(
+                topic, args.query, args.limit, with_article=args.with_article,
+                freshness=lambda doc: insights.freshness(vault, name, topic, doc, root)))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if args.cmd == "export-html":
@@ -661,6 +675,11 @@ def cli():
         print(export_html.export(vault, args.topic, args.article, args.output))
         return 0
     if args.cmd == "archive":
+        if args.action == "list":
+            state = wiki_archive.load(vault)
+            print(json_text({"archived": sorted(state["archived"]), "completed": sorted(state["completed"])}))
+            return 0
+        vault.mkdir(mode=0o700, exist_ok=True, parents=True)
         with storage.lock_file(vault / ".registry.lock"):
             state = wiki_archive.load(vault)
             archived = state["archived"]
@@ -688,7 +707,7 @@ def cli():
                 report.update(eligible=eligible, skipped=skipped, applied=args.apply)
                 if args.apply:
                     archived.update(eligible)
-            elif args.action != "list":
+            else:
                 if args.topic not in projects and args.topic not in storage.shared_topics(vault):
                     raise ValueError("unknown registered topic")
                 if args.action == "topic":
@@ -702,7 +721,7 @@ def cli():
                     if args.action == "restore":
                         archived.discard(args.topic)
                         state["restored"][args.topic] = date.today().isoformat()
-            if args.action != "list" and (args.action != "auto" or args.apply):
+            if args.action != "auto" or args.apply:
                 wiki_archive.save(vault, state)
                 vault_index(vault)
             report.update(archived=sorted(archived), completed=sorted(completed))
@@ -719,7 +738,7 @@ def cli():
         guide = safe_path(topic, "SCHEMA.MD")
         if args.input:
             data = sys.stdin.buffer.read() if args.input == "-" else Path(args.input).read_bytes()
-            body = data.decode("utf-8-sig").replace("\r\n", "\n")
+            body = wiki_retract.redact_input(data.decode("utf-8-sig").replace("\r\n", "\n"))
             if not body.strip() or body.startswith("---\n"):
                 raise ValueError("supply a nonempty Markdown body without frontmatter")
             with storage.locked_topic(topic):
@@ -783,13 +802,17 @@ def cli():
                     args.topic = f"{base}-{suffix}"
                     suffix += 1
                 args.shared = False
-            topic = storage.bind_topic(vault, args.topic, args.project_root, args.shared)
-            storage.init_obsidian(vault)
-            with storage.locked_topic(topic):
-                if not args.shared:
-                    storage.init_obsidian(topic)
-                review = []
-                indexes(topic, args.topic, not args.shared, review, obsidian_sources=obsidian_sources)
+            review = []
+
+            def initialize(topic):
+                storage.init_obsidian(vault)
+                with storage.locked_topic(topic):
+                    if not args.shared:
+                        storage.init_obsidian(topic)
+                    indexes(topic, args.topic, not args.shared, review, obsidian_sources=obsidian_sources)
+
+            topic = storage.bind_topic(vault, args.topic, args.project_root, args.shared,
+                                       initialize=initialize)
             if not args.shared and not storage.WINDOWS:
                 storage.ensure_project_link(vault, args.topic, topic)
             vault_index(vault)

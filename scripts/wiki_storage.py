@@ -20,7 +20,7 @@ else:
     import fcntl
 
 WINDOWS = os.name == "nt"
-HUB_NAMES = {"topics", "index.md", "projects.json", "wikis.json"}
+HUB_NAMES = {"hub", "topics", "index.md", "projects.json", "wikis.json", "archived.json"}
 
 
 def default_hub():
@@ -193,22 +193,33 @@ class UnregisteredProject(ValueError):
     pass
 
 
-def match_project(registry, cwd):
+def nearest_project(matches):
+    depth = max(len(path.parts) for path, _ in matches)
+    nearest = [(path, name) for path, name in matches if len(path.parts) == depth]
+    if len(nearest) != 1:
+        raise ValueError("multiple registered projects match this checkout: " +
+                         ", ".join(name for _, name in nearest))
+    mapped, name = nearest[0]
+    return name, checked(mapped)
+
+
+def project_location(registry, cwd):
+    """登録名と、現在の checkout 内でその登録に対応するルートを返す。"""
     top = git(cwd, "rev-parse", "--show-toplevel")
     # A nested independent Git repository must not inherit its parent's Wiki.
-    local = [(len(Path(r["root"]).parts), name) for name, r in registry.items()
+    local = [(Path(r["root"]), name) for name, r in registry.items()
              if cwd.is_relative_to(r["root"]) and (not top or Path(r["root"]).is_relative_to(top))]
     if local:
-        return max(local)[1]
+        return nearest_project(local)
     if not top:
-        return None
+        return None, None
     identity = repo_identity(cwd)
     common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
     origin = git(cwd, "remote", "get-url", "origin")
     if origin.startswith("file://"):
         local_url = urlsplit(origin)
         origin = unquote(local_url.path) if local_url.netloc in ("", "localhost") else ""
-    source = Path(top) / origin if origin else None
+    source = Path(top) / origin if origin and "://" not in origin else None
     source_common = ""
     if source and source.is_dir():
         source_common = git(source, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -219,10 +230,16 @@ def match_project(registry, cwd):
         if ((identity and identity == record.get("identity"))
                 or (registered_common and registered_common in (common, source_common))
                 or (registered_common and identity and identity == repo_identity(root))):
-            matches.append(name)
-    if len(matches) > 1:
-        raise ValueError("multiple registered projects match this checkout: " + ", ".join(matches))
-    return matches[0] if matches else None
+            original = git(root, "rev-parse", "--show-toplevel") if registered_common else ""
+            # 同じリポジトリ内の別案件を混同しない。複製先でも相対位置を維持する。
+            mapped = Path(top) / root.relative_to(original) if original else Path(top)
+            if cwd.is_relative_to(mapped):
+                matches.append((mapped, name))
+    return nearest_project(matches) if matches else (None, None)
+
+
+def match_project(registry, cwd):
+    return project_location(registry, cwd)[0]
 
 
 def resolve_topic(hub, name=None, cwd=None):
@@ -298,7 +315,7 @@ def ensure_project_link(hub, name, target):
         link.symlink_to(target, target_is_directory=True)
 
 
-def bind_topic(hub, name, root=None, shared=False):
+def bind_topic(hub, name, root=None, shared=False, *, initialize=None):
     name = slug(name)
     registry = read_registry(hub)
     shared_names = shared_topics(hub)
@@ -307,11 +324,15 @@ def bind_topic(hub, name, root=None, shared=False):
                      if known != name and known.casefold() == name.casefold()]
         if conflicts:
             raise ValueError(f"project name already used with different casing: {conflicts[0]}")
+    if name.casefold() == "hub":
+        raise ValueError("hub is reserved for the Wiki registry")
     if shared:
         if name in registry:
             raise ValueError("name already belongs to a project")
         target = checked(hub / "topics" / name)
         target.mkdir(parents=True, exist_ok=True)
+        if initialize:
+            initialize(target)
         return target
     if name.casefold() in HUB_NAMES:
         raise ValueError(f"project name conflicts with the Wiki hub: {name}")
@@ -347,14 +368,18 @@ def bind_topic(hub, name, root=None, shared=False):
         if not index.is_file():
             raise ValueError("the relocated Wiki must already have an INDEX.md")
         old_target = Path(previous["root"]) / record["store"]
-        if not WINDOWS and link.is_symlink() and link.readlink() == old_target:
-            with tempfile.TemporaryDirectory(dir=hub, prefix=".wiki-link-") as stage:
-                draft = Path(stage) / name
-                draft.symlink_to(target, target_is_directory=True)
-                os.replace(draft, link)
-    if not WINDOWS:
+    replace_link = moved and not WINDOWS and link.is_symlink() and link.readlink() == old_target
+    if not WINDOWS and not replace_link:
         project_link(hub, name, target)
     target.mkdir(exist_ok=True)
+    # 索引作成に失敗した登録を次回の ensure が完了済みと判定しないようにする。
+    if initialize:
+        initialize(target)
+    if replace_link:
+        with tempfile.TemporaryDirectory(dir=hub, prefix=".wiki-link-") as stage:
+            draft = Path(stage) / name
+            draft.symlink_to(target, target_is_directory=True)
+            os.replace(draft, link)
     registry[name] = record
     data = {"version": 1, "projects": registry}
     atomic_write(hub / "projects.json", (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())

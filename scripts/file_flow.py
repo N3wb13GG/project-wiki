@@ -62,6 +62,8 @@ def describe(p, text):
             scripts = json.loads(text).get("scripts", {})
         except (ValueError, AttributeError):
             return
+        if not isinstance(scripts, dict):
+            return
         keys = [s for s in scripts if re.fullmatch(r"[\w:-]+", s)]
         if keys:
             return "npm run で起動する " + "、".join(f"`{s}`" for s in keys[:6]) + " のコマンドを定義する。", None
